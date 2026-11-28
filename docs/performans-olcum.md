@@ -38,6 +38,46 @@ sonuç bu tabloya eklenir; böylece bir değişikliğin işe yarayıp yaramadı�
 | 2026-11-12 | Mac, uygulama içi tarayıcı (1280×620) | — | 2ee7286 | 60 | ? | 17.9 / 22.7 | 0 | 228 / 260 | Önce. Üçgen ort / maks 133 bin / 145 bin. Ölçüm paneli değil, 30 sn elle örnekleme (aşağıda) |
 | 2026-11-12 | Mac, uygulama içi tarayıcı (1280×620) | — | 2ee7286 + araç görünümü (commit yok) | 60 | ? | 18.0 / 22.6 | 0 | 230 / 267 | Sonra: trafikte gerçek modeller, dönen jant, yatma, yol ışığı. Üçgen ort / maks 177 bin / 203 bin |
 
+### Trafikte kasma (2026-11-28)
+
+Şikâyet: oyun özellikle trafiğe girince kasıyor. Telefonda ölçülmedi (cihaz yok); bulgular headless
+Chromium'da (SwiftShader, yazılım GPU) ve kodu okuyarak çıkarıldı. Senaryo: Otoban · Gece · yoğun
+trafik · A8, 18 araç oyuncunun önüne ve arkasına dizildi. SwiftShader'ın mutlak süreleri telefonu
+temsil etmez (kare ~1 sn); yalnızca karşılaştırma ve sayım (üçgen, çizim, ana thread ms) için kullanıldı.
+
+Bulunanlar ve yapılanlar:
+
+- **Makas sesi her seferinde sıfırdan sentezleniyordu** (`audio.js → playMakasWhoosh`): ~20-25 bin
+  örnek `Math.pow/sin/random` ile, makas başına masaüstünde 1,9 ms (tek) / 3,1 ms (çift) ana thread ve
+  150-195 KB yeni bellek. Trafikte makas 1-2 sn'de bir gelir: her biri bir kare atlaması + GC. Artık her
+  türün 3 hazır kopyası var (sürüş başında üretiliyor), rastgele biri çalınıyor; lastik ötüşü de aynı.
+  30 sesin toplamı 5,7 ms (ilk ötüş üretimi dahil).
+- **Uyarlamalı çözünürlük trafikle salınıyordu** (`main.js → adaptRenderScale`): 48 FPS altında 1 adım
+  düşüyor, 5 sn sonra geri çıkıyordu; her değişiklik canvas'ı yeniden ayırır (telefonda takılma).
+  Trafik → düş, açık yol → çık, trafik → tekrar düş döngüsü sürüyordu. Yeni kural: 54 FPS altında düş
+  (60 Hz ekranda 48-54 arası zaten titrek), tek tük uzun kareleri (GC vb.) hesaba katma, çıkmak için
+  12 sn akıcı kare iste, çıkıştan sonra 30 sn içinde düşerse o seviye oturumun tavanı olur, tutan ölçek
+  güç moduna göre kaydedilir (`otoban_render_scale_normal/_saver`) ve sonraki sürüş oradan başlar.
+  Sentetik döngüde (5 dk, 10 sn trafik / 15 sn açık yol) eski kod 14 kez boyutlandırdı, yeni kod 2.
+- **Sürüş HUD'unda 13 öğe `backdrop-filter: blur` ile kanvası bulanıklaştırıyordu** (skor, süre, km,
+  butonlar, selektör, korna, makas bildirimleri). Altındaki yol her kare değiştiği için bulanıklık her
+  kare yeniden hesaplanır; iPhone'da her biri ayrı bir birleştirme geçişi. Sürüşte kapalı
+  (`body[data-ui='drive']`), kartlar biraz daha opak; menü ve duraklatma ekranı aynı.
+- **Ayna, arkadaki araçları tam modelle çiziyordu.** Geçilen araçlar oyuncunun hemen arkasında kalır
+  (~12 bin üçgenlik model, 70 m'den yakın). Ayna ~270 px genişliğinde: artık aynada her araç hafif
+  kopyasından (`setMirrorDetail`), ana görüntüde yine tam modelden çiziliyor. Arkada 8 araçla ayna
+  geçişi 65,8 bin → 33,3 bin üçgen; ana görüntü değişmedi (131.935).
+
+Ölçülüp dokunulmayanlar (sonraki adaylar):
+
+- Kabin (iç mekân) ekranın ~%60'ını kaplıyor; 63 bin üçgen, 25 parça, hepsi çift taraflı standart PBR.
+  SwiftShader'da ana geçişin yarısı (bu, gizli yüzeyleri silmeyen bir yazılım GPU'su için abartılı;
+  iPhone'un TBDR GPU'sunda daha az). Telefonda GPU darboğazı görülürse ilk bakılacak yer.
+- Her standart malzeme pikselinde 2 spot (biri selektör, kapalıyken 0 şiddette ama yine hesaplanıyor),
+  1 yönlü, 1 noktasal (kabin) ışık + ortam yansıması hesaplanıyor. Selektörü kısa far ışığıyla tek spotta
+  birleştirmek bir ışık kazandırır ama selektör görünümü değişir.
+- JS iş süresi kare başına ~1-1,5 ms (masaüstü); trafik simülasyonu (24 araç, O(n²)) ihmal edilebilir.
+
 ### Araç görünümü değişikliğinden çıkanlar (2026-11-12)
 
 Ölçüm paneliyle değil, geliştirme modundaki `window.__game` üzerinden alındı: Otoban · Gece ·

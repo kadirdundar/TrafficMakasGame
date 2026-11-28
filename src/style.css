@@ -5755,3 +5755,22 @@
     color: var(--accent-ink);
   }
 }
+
+/* While driving, nothing on the HUD blurs the road behind it. A backdrop blur over the 3D canvas
+   has to be redone every frame (the road under it moves), and on iPhones each blurred chip is an
+   extra compositing pass on top of the game's own frame: a dozen of them cost frame rate in dense
+   traffic for a frosted look that hardly shows at this size. The chips get a little more opaque
+   instead. Unlayered on purpose, so it wins over every layer above. */
+body[data-ui='drive'] :is(.stat-card, .QuickBtn, .makas-popup, .hud-mini-cluster, .desktop-hints, .aux-action-btn, .steer-btn) {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+body[data-ui='drive'] .stat-card:not(.track-card, .mp-hud-card) {
+  background: rgba(10, 16, 28, 0.64);
+}
+
+/* The flasher is nearly clear glass at rest; pressed it keeps its own colour */
+body[data-ui='drive'] .aux-action-btn.selektor-btn:not(:active, .active) {
+  background: rgba(10, 16, 28, 0.36);
+}

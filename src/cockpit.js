@@ -844,8 +844,10 @@ export class CarCockpit {
   }
 
   // Redrawn every other frame: a full second scene pass is the costliest part of a frame,
-  // and a 30 Hz rear view is indistinguishable in a mirror this small
-  renderRearMirror(scene) {
+  // and a 30 Hz rear view is indistinguishable in a mirror this small.
+  // mirrorDetail(on): called with true right before the mirror pass and false right after, so the
+  // game can draw things in lighter detail in the mirror than in the main view (the traffic)
+  renderRearMirror(scene, mirrorDetail = null) {
     if (!this.renderer || this.exteriorView) return;
     this.resizeMirror();
     if (this.mirrorFrame++ % 2 !== 0) return;
@@ -858,7 +860,9 @@ export class CarCockpit {
     const interiorWasVisible = this.interior3d?.group?.visible;
     if (this.interior3d?.group) this.interior3d.group.visible = false;
 
+    mirrorDetail?.(true);
     this.renderer.render(scene, this.mirrorCamera);
+    mirrorDetail?.(false);
 
     if (this.interior3d?.group && interiorWasVisible) {
       this.interior3d.group.visible = true;

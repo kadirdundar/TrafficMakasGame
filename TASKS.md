@@ -12,6 +12,11 @@ Tümünü sırayla yaptırmak için `/loop /siradaki` kullan.
 ## Blocked
 
 ## Done
+- [x] Şuan oyun çok kasıyor gibi performans olarak özellikle trafiğe girince bu durumu nasıl optimize ederiz (2026-11-28)
+  - Makas/lastik sesleri artık önceden üretilip tekrar çalınıyor (makas başına 2-3 ms + ~200 KB bellek gitti) (src/audio.js)
+  - Uyarlamalı çözünürlük trafikle inip çıkmıyor: 54 FPS altında düşer, 12 sn akıcıysa çıkar, başarısız çıkış tavan olur, tutan ölçek hatırlanır (src/main.js)
+  - Sürüş HUD'unda bulanık cam (backdrop-filter) kapalı (src/style.css); aynada trafik hafif modelden çiziliyor (ayna üçgeni yarıya indi)
+  - Ayrıntılar ve kalan adaylar: docs/performans-olcum.md → "Trafikte kasma"
 - [x] Oyun içerisindeki para kazanma ile araç alma özellik ekleme gibi şeyleri optimize et sanki birisi 0 tl ile oyuna başlıyor gibi bu kadar kolay olmasın bir şeyler yapmak ki kişiler oyunda daha fazla kalsın. (2026-11-22)
   - 0 parayla başlangıç, kazanç yarıya indi, araçlar 2-3 kat, yükseltme/parçalar ~2 kat pahalı (src/progression/config.js, car.js fiyatları)
   - Günlük giriş ödülü serisi (250 → 1.500) ve günde 3 görev + hepsine bonus; ana ekranda görev kutusu, kaza kartında kazanılan para (src/progression/daily.js, dailyUI.js)

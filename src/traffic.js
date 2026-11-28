@@ -94,6 +94,11 @@ export class TrafficManager {
     for (const car of this.vehicles) car.visual.setWet(wet);
   }
 
+  // Rear-view mirror pass: every car drawn from its light copy (see createTrafficVehicle)
+  setMirrorDetail(on) {
+    for (const car of this.vehicles) car.visual.setMirrorDetail(on);
+  }
+
   setDensity(mode) {
     this.densityMode = mode;
     if (this.roadMode === 'track') {

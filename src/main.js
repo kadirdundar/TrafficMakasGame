@@ -138,6 +138,12 @@ const POWER_MODES = {
   normal: { fps: 60, pixelRatio: 2 },
   saver: { fps: 30, pixelRatio: 1.25 },
 };
+// Adaptive render scale (adaptRenderScale): seconds of smooth frames before it climbs a step, how
+// long after a climb a drop means the climb failed, and where the scale that held is remembered
+// (per power mode, as `${RENDER_SCALE_KEY}_normal` / `_saver`)
+const RAISE_AFTER_SEC = 12;
+const RAISE_PROBATION_SEC = 30;
+const RENDER_SCALE_KEY = 'otoban_render_scale';
 
 // Garage camera view that shows each part best (src/showroom.js → VIEWS)
 const PART_VIEWS = {
@@ -212,7 +218,7 @@ class OtobanMakasGame {
     this.frameCap = new FrameCap(POWER_MODES[this.powerMode].fps);
     this.maxPixelRatio = Math.min(window.devicePixelRatio || 1, POWER_MODES[this.powerMode].pixelRatio);
     this.minPixelRatio = Math.min(1, this.maxPixelRatio);
-    this.pixelRatio = this.maxPixelRatio;
+    this.pixelRatio = this.startPixelRatio();
     this.renderer.setPixelRatio(this.pixelRatio);
     this.renderer.info.autoReset = false; // count draw calls of both passes (mirror + main)
     // CSS keeps the canvas full-screen (style.css); only its drawing buffer follows the size
@@ -356,6 +362,12 @@ class OtobanMakasGame {
     this.drawBatcher.watch(() => this.world.sceneryItems);
     if (new URLSearchParams(location.search).has('nobatch')) this.drawBatcher.setEnabled(false);
     this.traffic.onModelsReady = () => this.drawBatcher.refresh(); // the cars were swapped for the real models
+    // The mirror pass draws the traffic from the cars' light copies; the main view then gets the
+    // full ones back (the batches follow the swap without waiting for the next frame)
+    this.mirrorDetail = (on) => {
+      this.traffic.setMirrorDetail(on);
+      if (!on) this.drawBatcher.syncGeometries();
+    };
 
     // Start-menu garage with the rotatable car. Optional: the game runs without it if a second
     // WebGL context is not available.
@@ -509,7 +521,16 @@ class OtobanMakasGame {
     this.steerInput = 0;
 
     this.lastTime = performance.now();
-    this.perf = { frames: 0, elapsed: 0, calls: 0, window: 0, goodWindows: 0, lastRaise: -10, settle: 0 };
+    this.perf = {
+      frames: 0,
+      elapsed: 0,
+      calls: 0,
+      worst: new Float32Array(3), // the window's longest frames, longest first (see adaptRenderScale)
+      window: 0,
+      goodWindows: 0,
+      lastRaise: -Infinity,
+      settle: 0,
+    };
     this.fpsMeter = null;
     // 60-second measurement for real phones: 5 taps on the home logo, or ?perf in the URL
     this.perfProbe = new PerfProbe({
@@ -1687,10 +1708,12 @@ class OtobanMakasGame {
     this.maxPixelRatio = Math.min(window.devicePixelRatio || 1, pixelRatio);
     this.minPixelRatio = Math.min(1, this.maxPixelRatio);
     if (changed || this.pixelRatio > this.maxPixelRatio) {
-      // Start the new mode at its own top resolution; adaptRenderScale steps down if needed
-      this.pixelRatio = this.maxPixelRatio;
+      // Start the new mode at the scale that held in it last time (its top resolution the first
+      // time); adaptRenderScale steps down if needed
+      this.pixelRatio = this.startPixelRatio();
       this.renderer.setPixelRatio(this.pixelRatio);
-      Object.assign(this.perf, { frames: 0, elapsed: 0, calls: 0, goodWindows: 0, settle: 1 });
+      Object.assign(this.perf, { frames: 0, elapsed: 0, calls: 0, goodWindows: 0, lastRaise: -Infinity, settle: 1 });
+      this.perf.worst.fill(0);
     }
     this.showroom?.setPowerMode(fps, pixelRatio);
     document.querySelectorAll('#power-mode-group [data-power]').forEach((btn) => {
@@ -3912,23 +3935,51 @@ class OtobanMakasGame {
     document.body.appendChild(this.fpsMeter);
   }
 
-  // Evaluated once per second of frames. Below ~48 FPS the render scale drops a step; after
-  // 5 smooth seconds it climbs back a step. If a climb immediately causes a drop again, the
-  // lower scale becomes the new ceiling so the resolution does not keep oscillating.
+  // Render scale a drive starts at in this power mode: the one that held last time (remembered by
+  // adaptRenderScale), so a phone that cannot draw dense traffic at full resolution does not
+  // stutter through the same steps down at the start of every session
+  startPixelRatio() {
+    let saved = NaN;
+    try {
+      saved = Number(localStorage.getItem(`${RENDER_SCALE_KEY}_${this.powerMode}`));
+    } catch (_) {}
+    if (!(saved > 0)) return this.maxPixelRatio;
+    return THREE.MathUtils.clamp(saved, this.minPixelRatio, this.maxPixelRatio);
+  }
+
+  // Evaluated once per second of frames. The render scale drops a step as soon as the frame rate
+  // falls visibly short of the cap, and climbs back a step only after a long smooth stretch. Each
+  // change resizes the drawing buffer, which on a phone is a hitch of its own, so the scale must
+  // not swing with the traffic: a climb followed by a drop within RAISE_PROBATION_SEC makes the
+  // lower scale the ceiling for the rest of the session.
   adaptRenderScale(frameSec) {
     const p = this.perf;
     if (frameSec > 1) return; // tab was in the background: not a representative frame
     p.frames += 1;
     p.elapsed += frameSec;
     p.calls += this.renderer.info.render.calls;
+    // The longest few frames of the window are left out of the judgement: a lone hitch (garbage
+    // collection, a notification) is not something a lower resolution fixes
+    const worst = p.worst;
+    if (frameSec > worst[worst.length - 1]) {
+      let i = worst.length - 1;
+      while (i > 0 && frameSec > worst[i - 1]) {
+        worst[i] = worst[i - 1];
+        i -= 1;
+      }
+      worst[i] = frameSec;
+    }
     if (p.elapsed < 1) return;
 
     const fps = p.frames / p.elapsed;
+    const trimmed = worst.reduce((sum, s) => sum + s, 0);
+    const steadyFps = (p.frames - worst.length) / Math.max(0.001, p.elapsed - trimmed);
     const calls = Math.round(p.calls / p.frames);
     p.window += 1;
     p.frames = 0;
     p.elapsed = 0;
     p.calls = 0;
+    worst.fill(0);
 
     if (this.fpsMeter) {
       this.fpsMeter.textContent = `${Math.round(fps)} FPS · ${this.pixelRatio.toFixed(2)}x · ${calls} çizim`;
@@ -3940,19 +3991,20 @@ class OtobanMakasGame {
     }
 
     const STEP = 0.25;
-    // Judged against the frame-rate cap: 60 FPS mode steps down under 48 and up from 57,
-    // the battery saver's 30 FPS under 24 and from 28.5
+    // Judged against the frame-rate cap: 60 FPS mode steps down under 54 (on a 60 Hz screen that
+    // is already an uneven, juddering picture) and up from 58, the battery saver's 30 FPS under
+    // 27 and from 29
     const target = POWER_MODES[this.powerMode].fps;
     let next = this.pixelRatio;
-    if (fps < target * 0.8 && this.pixelRatio > this.minPixelRatio) {
-      if (p.window - p.lastRaise <= 3) {
+    if (steadyFps < target * 0.9 && this.pixelRatio > this.minPixelRatio) {
+      if (p.window - p.lastRaise <= RAISE_PROBATION_SEC) {
         this.maxPixelRatio = Math.max(this.minPixelRatio, this.pixelRatio - STEP);
       }
       next = Math.max(this.minPixelRatio, this.pixelRatio - STEP);
       p.goodWindows = 0;
-    } else if (fps >= target * 0.95) {
+    } else if (steadyFps >= target * 0.97) {
       p.goodWindows += 1;
-      if (p.goodWindows >= 5 && this.pixelRatio < this.maxPixelRatio) {
+      if (p.goodWindows >= RAISE_AFTER_SEC && this.pixelRatio < this.maxPixelRatio) {
         next = Math.min(this.maxPixelRatio, this.pixelRatio + STEP);
         p.lastRaise = p.window;
         p.goodWindows = 0;
@@ -3965,6 +4017,9 @@ class OtobanMakasGame {
       this.pixelRatio = next;
       this.renderer.setPixelRatio(next);
       p.settle = 1;
+      try {
+        localStorage.setItem(`${RENDER_SCALE_KEY}_${this.powerMode}`, String(next));
+      } catch (_) {}
     }
   }
 
@@ -4099,8 +4154,8 @@ class OtobanMakasGame {
     if (this.paused && now - this.lastCoveredRender < 1000) return;
     this.lastCoveredRender = now;
 
-    // 1. Render real-time Rear-View & Wing Mirror texture
-    this.cockpit.renderRearMirror(this.scene);
+    // 1. Render real-time Rear-View & Wing Mirror texture (the traffic in it from its light copies)
+    this.cockpit.renderRearMirror(this.scene, this.mirrorDetail);
 
     // 2. Render main First-Person Cockpit Camera
     this.renderer.render(this.scene, this.camera);

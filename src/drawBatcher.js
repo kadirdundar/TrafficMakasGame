@@ -158,6 +158,21 @@ export class DrawBatcher {
     }
   }
 
+  // Puts the batches back in line with the meshes' geometry after it was swapped between two views
+  // of the same frame (the mirror draws the traffic from lighter models, see main.js). Matrices
+  // and visibility are already up to date; a geometry the batch does not know is left for
+  // update() to deal with.
+  syncGeometries() {
+    if (!this.enabled) return;
+    for (const p of this.proxies.values()) {
+      if (!p.batch || p.mesh.geometry === p.geometry) continue;
+      const id = p.batch.geometryIds.get(p.mesh.geometry);
+      if (id === undefined) continue;
+      p.geometry = p.mesh.geometry;
+      p.batch.mesh.setGeometryIdAt(p.id, id);
+    }
+  }
+
   setFinish(p) {
     const finish = p.batch.finish;
     p.metalness = p.mesh.material.metalness;

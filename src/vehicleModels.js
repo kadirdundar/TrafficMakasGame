@@ -1223,8 +1223,8 @@ export function createTrafficVehicle(spec, index, variant, paintHex, model = nul
   let wet = false;
   let detail = 2;
   let isFar = false;
-  const showLights = () => {
-    if (lamps) lamps.geometry = (isFar ? farGeo : geo).lamps[night ? 1 : 0][braking ? 1 : 0];
+  const showLights = (far = isFar) => {
+    if (lamps) lamps.geometry = (far ? farGeo : geo).lamps[night ? 1 : 0][braking ? 1 : 0];
     if (glows) glows.geometry = geo.glows[braking ? 1 : 0];
   };
   return {
@@ -1275,6 +1275,14 @@ export function createTrafficVehicle(spec, index, variant, paintHex, model = nul
       detail = level;
       if (plateMesh) plateMesh.visible = level >= 2;
       if (rimMesh) rimMesh.visible = level >= 1;
+    },
+    // The rear-view mirror is a few hundred pixels wide, so a car in it is drawn from its light
+    // copy however close it is: on for the mirror pass, off again before the main view. The cars
+    // just passed sit right behind the player, which made them the heaviest part of the mirror.
+    setMirrorDetail(on) {
+      if (!farGeo || isFar) return; // a procedural car, or drawn from the light copy already
+      for (const [mesh, near, far] of lod) mesh.geometry = on ? far : near;
+      showLights(on);
     },
   };
 }

@@ -51,6 +51,60 @@ const SYNTH_UNDER_SAMPLES = 0.35;
 const OPEN_HZ = 20000;
 const MUFFLED_HZ = 650;
 
+// Noise bursts for the whoosh past a car and the tyre chirp. Filling one takes a few ms of main
+// thread (more on a phone) and a fresh buffer of up to ~200 KB, and in traffic a makas comes every
+// second or two, so each was a dropped frame plus garbage to collect. They are made once and played
+// again: NOISE_VARIANTS random takes per kind, one picked at random each time (they go through
+// filters that follow the speed, so nobody hears the repeats).
+const NOISE_VARIANTS = 3;
+
+// The whoosh of passing one car (0.40 s), or the double wave of threading between two (0.52 s)
+function synthWhoosh(ctx, isDouble) {
+  const dur = isDouble ? 0.52 : 0.4;
+  const bufSize = Math.floor(ctx.sampleRate * dur);
+  const buf = ctx.createBuffer(2, bufSize, ctx.sampleRate);
+  const left = buf.getChannelData(0);
+  const right = buf.getChannelData(1);
+
+  // Organik rüzgar gövdesi için Brownian + Pink gürültü sentezi
+  let bL = 0;
+  let bR = 0;
+  for (let i = 0; i < bufSize; i++) {
+    const p = i / bufSize;
+    let env;
+    if (isDouble) {
+      // Çift makas (iğne deliği): İki araç arasındaki çift hava girdabı dalgası
+      const env1 = Math.pow(Math.sin(Math.min(1, p * 2.2) * Math.PI), 1.6);
+      const env2 = p > 0.28 ? Math.pow(Math.sin(Math.min(1, (p - 0.28) * 1.9) * Math.PI), 1.6) * 0.92 : 0;
+      env = Math.max(env1, env2);
+    } else {
+      // Tek araç makası: Aracın yanından geçerken hızla yükselen ve arkasında girdap bırakan rüzgar dalgası
+      env = Math.pow(Math.sin(p * Math.PI), 1.5);
+    }
+
+    const whiteL = Math.random() * 2 - 1;
+    const whiteR = Math.random() * 2 - 1;
+    bL = (bL + 0.055 * whiteL) / 1.055;
+    bR = (bR + 0.055 * whiteR) / 1.055;
+
+    // %72 derin hava sürtünmesi (brown rumble) + %28 yüksek hız rüzgar tıslaması
+    const sL = (bL * 3.2 * 0.72 + whiteL * 0.28) * env;
+    const sR = (bR * 3.2 * 0.72 + whiteR * 0.28) * env;
+    left[i] = Math.max(-1, Math.min(1, sL));
+    right[i] = Math.max(-1, Math.min(1, sR));
+  }
+  return buf;
+}
+
+// Plain white noise, `dur` seconds of it
+function synthWhiteNoise(ctx, dur) {
+  const bufSize = Math.floor(ctx.sampleRate * dur);
+  const buf = ctx.createBuffer(1, bufSize, ctx.sampleRate);
+  const data = buf.getChannelData(0);
+  for (let i = 0; i < bufSize; i++) data[i] = Math.random() * 2 - 1;
+  return buf;
+}
+
 // iOS Safari ignores writes to HTMLAudioElement.volume, so the menu music and the radio could not
 // be turned down there. Routing the element through a GainNode makes its level settable everywhere.
 export function routeThroughGain(audio, ctx, destination = ctx.destination) {
@@ -110,6 +164,26 @@ export class SoundEngine {
     // Recorded engine of the current car: one looping voice per loop (see useEngineSamples)
     this.sampleVoices = null;
     this.sampleSetId = null;
+    // Ready-made noise bursts per kind (see NOISE_VARIANTS / noiseBuffer)
+    this.noiseBuffers = new Map();
+  }
+
+  // One of the NOISE_VARIANTS takes of a noise burst of this kind, made by `make()` the first time
+  noiseBuffer(kind, make) {
+    let takes = this.noiseBuffers.get(kind);
+    if (!takes) {
+      takes = Array.from({ length: NOISE_VARIANTS }, make);
+      this.noiseBuffers.set(kind, takes);
+    }
+    return takes[Math.floor(Math.random() * takes.length)];
+  }
+
+  whooshBuffer(isDouble) {
+    return this.noiseBuffer(isDouble ? 'whooshDouble' : 'whoosh', () => synthWhoosh(this.ctx, isDouble));
+  }
+
+  chirpBuffer() {
+    return this.noiseBuffer('chirp', () => synthWhiteNoise(this.ctx, 0.11));
   }
 
   init() {
@@ -166,6 +240,9 @@ export class SoundEngine {
     this.noise.buffer = buffer;
     this.noise.loop = true;
     this.noise.start();
+    // The whoosh takes are made now, as the drive starts, not at the first makas mid-traffic
+    this.whooshBuffer(false);
+    this.whooshBuffer(true);
 
     this.setupEngine();
     if (this.sampleSetId) {
@@ -810,15 +887,8 @@ export class SoundEngine {
     if (!this.ctx || this.muted || (this.volumes?.tire ?? 1) <= 0) return;
     const now = this.ctx.currentTime;
     const dur = 0.11;
-    const sampleRate = this.ctx.sampleRate;
-    const bufSize = Math.floor(sampleRate * dur);
-    const buf = this.ctx.createBuffer(1, bufSize, sampleRate);
-    const data = buf.getChannelData(0);
-    for (let i = 0; i < bufSize; i++) {
-      data[i] = Math.random() * 2 - 1;
-    }
     const source = this.ctx.createBufferSource();
-    source.buffer = buf;
+    source.buffer = this.chirpBuffer();
 
     const f1 = this.ctx.createBiquadFilter();
     f1.type = 'bandpass';
@@ -848,42 +918,9 @@ export class SoundEngine {
     // Aracın anlık hızına ve yakınlığına göre dinamik olarak şekillenir
     const speedRatio = Math.max(0.65, Math.min(1.5, (speedKmh || 140) / 130));
     const dur = isDouble ? 0.52 : 0.40;
-    const sampleRate = this.ctx.sampleRate;
-    const bufSize = Math.floor(sampleRate * dur);
-    const buf = this.ctx.createBuffer(2, bufSize, sampleRate);
-    const left = buf.getChannelData(0);
-    const right = buf.getChannelData(1);
-
-    // Organik rüzgar gövdesi için Brownian + Pink gürültü sentezi
-    let bL = 0;
-    let bR = 0;
-    for (let i = 0; i < bufSize; i++) {
-      const p = i / bufSize;
-      let env;
-      if (isDouble) {
-        // Çift makas (iğne deliği): İki araç arasındaki çift hava girdabı dalgası
-        const env1 = Math.pow(Math.sin(Math.min(1, p * 2.2) * Math.PI), 1.6);
-        const env2 = p > 0.28 ? Math.pow(Math.sin(Math.min(1, (p - 0.28) * 1.9) * Math.PI), 1.6) * 0.92 : 0;
-        env = Math.max(env1, env2);
-      } else {
-        // Tek araç makası: Aracın yanından geçerken hızla yükselen ve arkasında girdap bırakan rüzgar dalgası
-        env = Math.pow(Math.sin(p * Math.PI), 1.5);
-      }
-
-      const whiteL = Math.random() * 2 - 1;
-      const whiteR = Math.random() * 2 - 1;
-      bL = (bL + 0.055 * whiteL) / 1.055;
-      bR = (bR + 0.055 * whiteR) / 1.055;
-
-      // %72 derin hava sürtünmesi (brown rumble) + %28 yüksek hız rüzgar tıslaması
-      const sL = (bL * 3.2 * 0.72 + whiteL * 0.28) * env;
-      const sR = (bR * 3.2 * 0.72 + whiteR * 0.28) * env;
-      left[i] = Math.max(-1, Math.min(1, sL));
-      right[i] = Math.max(-1, Math.min(1, sR));
-    }
 
     const noiseSource = this.ctx.createBufferSource();
-    noiseSource.buffer = buf;
+    noiseSource.buffer = this.whooshBuffer(isDouble);
 
     // Filtre 1: Düşük frekanslı hava kütlesi & yer değiştirme rüzgarı (80Hz - 260Hz)
     const lowFilter = this.ctx.createBiquadFilter();
