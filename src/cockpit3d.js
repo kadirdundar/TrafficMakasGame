@@ -86,20 +86,18 @@ function createLedStrips(paths) {
   return { coreMesh, glowMesh, coreMat, glowMat };
 }
 
-function createWiper(pivotPos, glassOut, wiperLen) {
+function createWiper(pivotPos, glassOut, wiperLen, mat) {
   const arm = new THREE.BoxGeometry(wiperLen, 0.012, 0.008).translate(wiperLen / 2, 0, 0);
   const blade = new THREE.BoxGeometry(wiperLen * 0.72, 0.02, 0.012).translate(wiperLen * 0.62, -0.006, 0.006);
-  const mesh = new THREE.Mesh(
-    mergeGeometries([arm, blade]),
-    new THREE.MeshStandardMaterial({ color: 0x0b0c0f, roughness: 0.55, metalness: 0.3 })
-  );
+  const mesh = new THREE.Mesh(mergeGeometries([arm, blade]), mat);
+  arm.dispose();
+  blade.dispose();
   mesh.position.fromArray(pivotPos).addScaledVector(glassOut, 0.015);
   mesh.visible = false;
   return mesh;
 }
 
-function applyMirror(obj, texture, u0, u1) {
-  const mat = new THREE.MeshBasicMaterial({ map: texture, color: 0xd5dbe2, side: THREE.DoubleSide });
+function applyMirror(obj, mat, u0, u1) {
   obj.traverse((m) => {
     if (!m.isMesh) return;
     const g = m.geometry;
@@ -116,6 +114,78 @@ function applyMirror(obj, texture, u0, u1) {
     g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
     m.material = mat;
   });
+}
+
+// Collapses static sub-meshes that share a material, renderOrder, and attribute layout into
+// one draw call per group, skipping dynamic subtrees (steering wheel, wipers, screens, rain, LEDs).
+function mergeStaticMeshes(root, skipSet = new Set()) {
+  root.updateMatrixWorld(true);
+  const rootInv = root.matrixWorld.clone().invert();
+  const groups = new Map();
+  const keptGeos = new Set();
+
+  const visit = (obj) => {
+    if (skipSet.has(obj) || !obj.visible) return;
+    if (obj.isMesh) {
+      const mat = obj.material;
+      const geo = obj.geometry;
+      if (Array.isArray(mat) || !geo?.attributes?.position) {
+        if (geo) keptGeos.add(geo);
+        return;
+      }
+      const rel = rootInv.clone().multiply(obj.matrixWorld);
+      if (rel.determinant() < 0) {
+        keptGeos.add(geo);
+        return;
+      }
+      const attrSig = Object.keys(geo.attributes)
+        .sort()
+        .map((k) => {
+          const a = geo.attributes[k];
+          return `${k}:${a.array.constructor.name}:${a.normalized ? 1 : 0}`;
+        })
+        .join(',');
+      const key = `${mat.uuid}|${obj.renderOrder}|${attrSig}`;
+      let list = groups.get(key);
+      if (!list) groups.set(key, (list = []));
+      list.push({ mesh: obj, rel });
+      return;
+    }
+    for (const child of [...obj.children]) visit(child);
+  };
+  for (const child of [...root.children]) visit(child);
+
+  const replacedGeos = new Set();
+  for (const list of groups.values()) {
+    if (list.length < 2) {
+      keptGeos.add(list[0].mesh.geometry);
+      continue;
+    }
+    const mixedIndex = new Set(list.map((item) => Boolean(item.mesh.geometry.index))).size > 1;
+    const geos = [];
+    for (const { mesh, rel } of list) {
+      const src = mesh.geometry;
+      replacedGeos.add(src);
+      const g = mixedIndex && src.index ? src.toNonIndexed() : src.clone();
+      g.applyMatrix4(rel);
+      geos.push(g);
+    }
+    const merged = mergeGeometries(geos, false);
+    for (const g of geos) g.dispose();
+    if (!merged) {
+      for (const item of list) keptGeos.add(item.mesh.geometry);
+      continue;
+    }
+    merged.computeBoundingSphere();
+    const first = list[0].mesh;
+    const combined = new THREE.Mesh(merged, first.material);
+    combined.renderOrder = first.renderOrder;
+    root.add(combined);
+    for (const { mesh } of list) mesh.removeFromParent();
+  }
+  for (const g of replacedGeos) {
+    if (!keptGeos.has(g)) g.dispose();
+  }
 }
 
 // Model-provided LED strips keep the brightness falloff painted in the atlas (its blue channel)
@@ -180,10 +250,11 @@ export async function loadCockpit3D({ carType, eyeAnchor, mirrorTexture, paintSc
     });
   }
 
-  // Live mirrors
+  // Live mirrors (shared material across center, left, right)
+  const mirrorMat = new THREE.MeshBasicMaterial({ map: mirrorTexture, color: 0xd5dbe2, side: THREE.DoubleSide });
   const mirror = (name, u0, u1) => {
     const obj = model.getObjectByName(name);
-    if (obj) applyMirror(obj, mirrorTexture, u0, u1);
+    if (obj) applyMirror(obj, mirrorMat, u0, u1);
   };
   mirror('mirror_center', 0, 1);
   mirror('mirror_left', 0.55, 1);
@@ -223,7 +294,8 @@ export async function loadCockpit3D({ carType, eyeAnchor, mirrorTexture, paintSc
   // Windshield wipers
   const restDir = new THREE.Vector3(-1, 0, 0).addScaledVector(cfg.glassOut, cfg.glassOut.x).normalize();
   const upDir = cfg.glassUp.clone().addScaledVector(restDir, -cfg.glassUp.dot(restDir)).normalize();
-  const wipers = cfg.wiperPivots.map((p) => createWiper(p, cfg.glassOut, cfg.wiperLen));
+  const wiperMat = new THREE.MeshStandardMaterial({ color: 0x0b0c0f, roughness: 0.55, metalness: 0.3 });
+  const wipers = cfg.wiperPivots.map((p) => createWiper(p, cfg.glassOut, cfg.wiperLen, wiperMat));
   model.add(...wipers);
   // Rain on the glass, cleared by the wipers
   const rain = createWindscreenRain(cfg, eye);
@@ -286,6 +358,13 @@ export async function loadCockpit3D({ carType, eyeAnchor, mirrorTexture, paintSc
       cabinMats.add(o.material);
     }
   });
+
+  // Merge static cabin meshes and static steering-wheel meshes sharing materials
+  const dynamicSubtrees = new Set(
+    [pivot, ...wipers, ...screens.map((s) => s.mesh), rain?.mesh, leds.coreMesh, leds.glowMesh].filter(Boolean)
+  );
+  mergeStaticMeshes(model, dynamicSubtrees);
+  if (wheel) mergeStaticMeshes(pivot);
 
   let lastNight = null;
   let lastAngle = NaN;

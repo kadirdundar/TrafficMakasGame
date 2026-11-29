@@ -88,14 +88,7 @@ function makeGlowTexture() {
   return tex;
 }
 
-// Turkish plate (white, blue "TR" strip). `scale` 1 is 256×64 for traffic; the garage car,
-// seen up close, uses a sharper one.
-export function makePlateTexture(text, scale = 1) {
-  const canvas = document.createElement('canvas');
-  canvas.width = 256 * scale;
-  canvas.height = 64 * scale;
-  const ctx = canvas.getContext('2d');
-  ctx.scale(scale, scale);
+function drawPlate(ctx, text) {
   ctx.fillStyle = '#f8fafc';
   ctx.fillRect(0, 0, 256, 64);
   ctx.strokeStyle = '#0f172a';
@@ -116,12 +109,66 @@ export function makePlateTexture(text, scale = 1) {
   const w = ctx.measureText(text).width;
   if (w > maxW) ctx.font = `900 ${Math.floor((32 * maxW) / w)}px ui-monospace, monospace`;
   ctx.fillText(text, 142, 44);
+}
+
+// Turkish plate (white, blue "TR" strip). `scale` 1 is 256×64 for traffic; the garage car,
+// seen up close, uses a sharper one.
+export function makePlateTexture(text, scale = 1) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256 * scale;
+  canvas.height = 64 * scale;
+  const ctx = canvas.getContext('2d');
+  ctx.scale(scale, scale);
+  drawPlate(ctx, text);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   if (scale > 1) tex.anisotropy = 4;
   return tex;
 }
+
+function makePlateAtlas(texts) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 64 * texts.length;
+  const ctx = canvas.getContext('2d');
+  texts.forEach((text, i) => {
+    ctx.save();
+    ctx.translate(0, i * 64);
+    drawPlate(ctx, text);
+    ctx.restore();
+  });
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+const PLATE_VARIANT_CACHE = new WeakMap();
+function plateVariant(baseGeo, slot) {
+  if (!baseGeo) return null;
+  let variants = PLATE_VARIANT_CACHE.get(baseGeo);
+  if (!variants) {
+    const N = PLATE_TEXTS.length;
+    const pad = 1 / (64 * N);
+    variants = PLATE_TEXTS.map((_, idx) => {
+      const g = baseGeo.clone();
+      const uv = g.attributes.uv;
+      if (uv) {
+        const v0 = (N - 1 - idx) / N + pad;
+        const v1 = (N - idx) / N - pad;
+        const arr = uv.array;
+        for (let i = 1; i < arr.length; i += 2) arr[i] = v0 + arr[i] * (v1 - v0);
+        uv.needsUpdate = true;
+      }
+      return g;
+    });
+    PLATE_VARIANT_CACHE.set(baseGeo, variants);
+  }
+  return variants[slot % variants.length];
+}
+
+const RIM_COLOR_HEXES = [0xc9d0d9, 0x3a3f47, 0x9a8258];
+const CARGO_COLOR_HEXES = [0xf1f4f7, 0xc3c9d1, 0x334155];
 
 function shared() {
   if (SHARED) return SHARED;
@@ -147,24 +194,12 @@ function shared() {
       metalness: 0.75,
       envMapIntensity: 1.3,
     }),
-    // Matte black plastic trim + tyres
-    trim: new THREE.MeshStandardMaterial({ color: 0x15171c, roughness: 0.8, metalness: 0.05 }),
-    rims: [
-      new THREE.MeshStandardMaterial({ color: 0xc9d0d9, roughness: 0.26, metalness: 1.0 }), // Silver
-      new THREE.MeshStandardMaterial({ color: 0x3a3f47, roughness: 0.32, metalness: 0.85 }), // Graphite
-      new THREE.MeshStandardMaterial({ color: 0x9a8258, roughness: 0.34, metalness: 1.0 }), // Satin Bronze
-    ].map((mat) => addWheelSpin(mat)),
-    // Converted car models: trim / tyres and chrome / rims keep the colours of the model's own
-    // materials as vertex colours, one matte and one metal material for all of them
+    // Converted + procedural car trim / tyres and chrome / rims share vertex-coloured materials
     modelTrim: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72, metalness: 0.08 }),
     modelMetal: addWheelSpin(
       new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.24, metalness: 0.92 })
     ),
-    cargo: [
-      new THREE.MeshStandardMaterial({ color: 0xf1f4f7, roughness: 0.5, metalness: 0.1 }),
-      new THREE.MeshStandardMaterial({ color: 0xc3c9d1, roughness: 0.35, metalness: 0.6 }),
-      new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.45, metalness: 0.3 }),
-    ],
+    cargo: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.25 }),
     head: led(LIGHT_COLORS.day.head),
     tail: led(LIGHT_COLORS.day.tail),
     tailBrake: led(LIGHT_COLORS.day.brake),
@@ -173,7 +208,7 @@ function shared() {
     glowRear: glow(0xff2032, 0.7),
     glowBrake: glow(0xff3043, 1.0),
     glowAmber: glow(0xffa020, 1.0),
-    plates: PLATE_TEXTS.map((t) => new THREE.MeshBasicMaterial({ map: makePlateTexture(t) })),
+    plate: new THREE.MeshBasicMaterial({ map: makePlateAtlas(PLATE_TEXTS) }),
     // Head + tail lamps and front + rear glows of traffic cars, coloured per vertex (see painted)
     lamps: new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false }),
     glows: new THREE.MeshBasicMaterial({
@@ -286,6 +321,30 @@ const smoothstep = (a, b, v) => {
   const t = clamp01((v - a) / (b - a));
   return t * t * (3 - 2 * t);
 };
+
+function ensureIndexed(geo) {
+  if (!geo || geo.index) return geo;
+  const count = geo.attributes.position.count;
+  const idx = count > 65535 ? new Uint32Array(count) : new Uint16Array(count);
+  for (let i = 0; i < count; i++) idx[i] = i;
+  geo.setIndex(new THREE.BufferAttribute(idx, 1));
+  return geo;
+}
+
+function colorizeGeometry(geo, hex) {
+  if (!geo) return null;
+  const c = new THREE.Color(hex);
+  const out = geo.clone();
+  const n = out.attributes.position.count;
+  const colors = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) {
+    colors[i * 3] = c.r;
+    colors[i * 3 + 1] = c.g;
+    colors[i * 3 + 2] = c.b;
+  }
+  out.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  return ensureIndexed(out);
+}
 
 function prep(geo, keepUv) {
   const g = geo.index ? geo.toNonIndexed() : geo;
@@ -984,6 +1043,13 @@ function getStyleGeometry(spec, style, blackRoof, rimDesign) {
   // Chrome and exhaust tips share the rim mesh: they get an empty `spin` so they stay put
   for (const g of P.rim) if (!g.attributes.spin) wheelSpinAttribute(g, () => null);
   const out = finishLights(mergeParts(P));
+  // Match converted model attribute signatures so procedural and 3D traffic cars batch together
+  out.body = ensureIndexed(out.body);
+  out.glass = ensureIndexed(out.glass);
+  out.trim = colorizeGeometry(out.trim, 0x15171c);
+  out.rim = ensureIndexed(out.rim);
+  out.rimVariants = RIM_COLOR_HEXES.map((hex) => colorizeGeometry(out.rim, hex));
+  if (out.cargo) out.cargoVariants = CARGO_COLOR_HEXES.map((hex) => colorizeGeometry(out.cargo, hex));
   geometryCache.set(key, out);
   return out;
 }
@@ -1174,13 +1240,13 @@ export function createTrafficVehicle(spec, index, variant, paintHex, model = nul
   const bodyMesh = add(geo.body, bodyMat);
   bodyMesh.userData.batchTint = true;
   const glassMesh = add(geo.glass, m.glass);
-  const trimMesh = add(geo.trim, model ? m.modelTrim : m.trim);
-  const rimMesh = add(
-    geo.rim,
-    model ? m.modelMetal : S.truck ? m.rims[0] : m.rims[(index * 7 + variant) % m.rims.length]
-  );
-  add(geo.cargo, m.cargo[index % m.cargo.length]);
-  const plateMesh = add(geo.plate, m.plates[index % m.plates.length]);
+  const trimMesh = add(geo.trim, m.modelTrim);
+  const rimGeo = model
+    ? geo.rim
+    : geo.rimVariants[S.truck ? 0 : (index * 7 + variant) % geo.rimVariants.length];
+  const rimMesh = add(rimGeo, m.modelMetal);
+  if (geo.cargoVariants) add(geo.cargoVariants[index % geo.cargoVariants.length], m.cargo);
+  const plateMesh = add(plateVariant(geo.plate, index % PLATE_TEXTS.length), m.plate);
   const lamps = add(geo.lamps[0][0], m.lamps);
   const leftBlinker = add(geo.blinkL, m.amber);
   const rightBlinker = add(geo.blinkR, m.amber);
@@ -1323,11 +1389,11 @@ export function createLuxurySedan({ paintHex = 0xd6182c, metalness = 0.82, rough
   };
   add(geo.body, bodyMat);
   add(geo.glass, m.glass);
-  add(geo.trim, m.trim);
+  add(geo.trim, m.modelTrim);
   add(geo.rim, chromeMat);
   add(geo.head, headMat);
   add(geo.tail, tailMat);
-  add(geo.plate, m.plates[0]);
+  add(plateVariant(geo.plate, 0), m.plate);
   // Blinker state is not part of the peer packet, so the amber repeaters are not drawn
   const frontGlow = add(geo.glowF, glowFrontMat);
   const rearGlow = add(geo.glowR, glowRearMat);

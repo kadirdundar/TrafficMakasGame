@@ -105,6 +105,24 @@ export class DrawBatcher {
     this.frames = 0;
   }
 
+  getStats() {
+    let instancedBatches = 0;
+    let batchedMeshes = 0;
+    let visibleBatches = 0;
+    for (const batch of this.batches) {
+      if (batch.instanced) instancedBatches++;
+      else batchedMeshes++;
+      if (batch.mesh.visible) visibleBatches++;
+    }
+    return {
+      totalBatches: this.batches.length,
+      instancedBatches,
+      batchedMeshes,
+      visibleBatches,
+      proxies: this.proxies.size,
+    };
+  }
+
   update() {
     this.pending = false;
     if (!this.enabled) return;
@@ -114,12 +132,29 @@ export class DrawBatcher {
     }
     if (this.dirty) this.build();
 
+    for (const batch of this.batches) batch.visibleCount = 0;
+
     for (const p of this.proxies.values()) {
       const batch = p.batch;
       if (!batch) continue;
       const mesh = p.mesh;
       if (mesh.material !== p.material) {
         this.exclude(p);
+        continue;
+      }
+      if (batch.instanced) {
+        if (mesh.geometry !== p.geometry) {
+          this.exclude(p);
+          continue;
+        }
+        let visible = true;
+        for (let o = mesh; o !== this.scene; o = o.parent) {
+          if (!o || !o.visible) {
+            visible = false;
+            break;
+          }
+        }
+        if (visible) batch.mesh.setMatrixAt(batch.visibleCount++, mesh.matrixWorld);
         continue;
       }
       if (mesh.geometry !== p.geometry) {
@@ -154,7 +189,18 @@ export class DrawBatcher {
         p.visible = visible;
         batch.mesh.setVisibleAt(p.id, visible);
       }
-      if (visible) batch.mesh.setMatrixAt(p.id, mesh.matrixWorld);
+      if (visible) {
+        batch.mesh.setMatrixAt(p.id, mesh.matrixWorld);
+        batch.visibleCount++;
+      }
+    }
+
+    for (const batch of this.batches) {
+      batch.mesh.visible = batch.visibleCount > 0;
+      if (batch.instanced) {
+        batch.mesh.count = batch.visibleCount;
+        if (batch.visibleCount > 0) batch.mesh.instanceMatrix.needsUpdate = true;
+      }
     }
   }
 
@@ -165,7 +211,7 @@ export class DrawBatcher {
   syncGeometries() {
     if (!this.enabled) return;
     for (const p of this.proxies.values()) {
-      if (!p.batch || p.mesh.geometry === p.geometry) continue;
+      if (!p.batch || p.batch.instanced || p.mesh.geometry === p.geometry) continue;
       const id = p.batch.geometryIds.get(p.mesh.geometry);
       if (id === undefined) continue;
       p.geometry = p.mesh.geometry;
@@ -208,7 +254,7 @@ export class DrawBatcher {
   // The mesh draws itself from now on
   exclude(p) {
     p.mesh.layers.mask = p.layerMask;
-    if (p.batch) p.batch.mesh.setVisibleAt(p.id, false);
+    if (p.batch && !p.batch.instanced) p.batch.mesh.setVisibleAt(p.id, false);
     this.proxies.delete(p.mesh);
     this.excluded.add(p.mesh);
   }
@@ -273,6 +319,29 @@ export class DrawBatcher {
           perInstanceFinish(material, finish);
         }
       }
+
+      if (geometries.size === 1 && !first.tint && (!material.transparent || material.blending === THREE.AdditiveBlending)) {
+        const onlyGeo = geometries.values().next().value;
+        const mesh = new THREE.InstancedMesh(onlyGeo, material, group.length);
+        mesh.layers.mask = first.layerMask;
+        mesh.renderOrder = first.mesh.renderOrder;
+        mesh.frustumCulled = false;
+        mesh.matrixAutoUpdate = false;
+        mesh.count = 0;
+        mesh.visible = false;
+        const batch = { mesh, instanced: true, visibleCount: 0, ownMaterial: false, finish: null };
+        for (let idx = 0; idx < group.length; idx++) {
+          const p = group[idx];
+          p.id = idx;
+          p.batch = batch;
+          p.visible = true;
+          p.mesh.layers.mask = 0;
+        }
+        this.scene.add(mesh);
+        this.batches.push(batch);
+        continue;
+      }
+
       const mesh = new THREE.BatchedMesh(group.length, vertices, indices, material);
       mesh.layers.mask = first.layerMask;
       mesh.renderOrder = first.mesh.renderOrder;
@@ -280,8 +349,9 @@ export class DrawBatcher {
       mesh.perObjectFrustumCulled = true;
       mesh.sortObjects = Boolean(material.transparent);
       mesh.matrixAutoUpdate = false;
+      mesh.visible = false;
 
-      const batch = { mesh, geometryIds: new Map(), ownMaterial: first.tint, finish };
+      const batch = { mesh, instanced: false, visibleCount: 0, geometryIds: new Map(), ownMaterial: first.tint, finish };
       for (const g of geometries) batch.geometryIds.set(g, mesh.addGeometry(g));
       for (const p of group) {
         p.id = mesh.addInstance(batch.geometryIds.get(p.geometry));

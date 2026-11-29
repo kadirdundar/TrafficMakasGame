@@ -177,24 +177,50 @@ function warningTriangleGeometry() {
   return geo;
 }
 
+const _coneMat4 = new THREE.Matrix4();
+const _coneQuat = new THREE.Quaternion();
+const _coneEuler = new THREE.Euler();
+const _conePos = new THREE.Vector3();
+const _coneScale = new THREE.Vector3(1, 1, 1);
+
+function colorizePart(geo, hex) {
+  const c = new THREE.Color(hex);
+  const n = geo.attributes.position.count;
+  const colors = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) {
+    colors[i * 3] = c.r;
+    colors[i * 3 + 1] = c.g;
+    colors[i * 3 + 2] = c.b;
+  }
+  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  return geo;
+}
+
 // Shared materials and geometries (built on first use)
 let ASSETS = null;
 function assets() {
   if (ASSETS) return ASSETS;
-  const coneBody = new THREE.CylinderGeometry(0.035, CONE_RADIUS, 0.68, 14, 1, true);
+  const coneBody = colorizePart(new THREE.CylinderGeometry(0.035, CONE_RADIUS, 0.68, 14, 1, true), 0xff5a14);
   coneBody.translate(0, 0.38, 0);
-  const coneTop = new THREE.CylinderGeometry(0.03, 0.035, 0.02, 10);
+  const coneTop = colorizePart(new THREE.CylinderGeometry(0.03, 0.035, 0.02, 10), 0xff5a14);
   coneTop.translate(0, 0.73, 0);
-  const band = new THREE.CylinderGeometry(0.105, 0.135, 0.16, 14, 1, true);
+  const band = colorizePart(new THREE.CylinderGeometry(0.105, 0.135, 0.16, 14, 1, true), 0xffffff);
   band.translate(0, 0.44, 0);
-  const base = new THREE.BoxGeometry(0.46, 0.04, 0.46);
+  const base = colorizePart(new THREE.BoxGeometry(0.46, 0.04, 0.46), 0x151515);
   base.translate(0, 0.02, 0);
+  const coneGeo = mergeGeometries([coneBody, coneTop, band, base]);
+  coneBody.dispose();
+  coneTop.dispose();
+  band.dispose();
+  base.dispose();
   ASSETS = {
-    cone: mergeGeometries([coneBody, coneTop]),
-    band,
-    base,
-    orange: new THREE.MeshStandardMaterial({ color: 0xff5a14, roughness: 0.55, emissive: 0xff3d00, emissiveIntensity: 0.12 }),
-    white: new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.35, emissive: 0xffffff, emissiveIntensity: 0.15 }),
+    coneGeo,
+    coneMat: new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.55,
+      emissive: 0x552208,
+      emissiveIntensity: 0.12,
+    }),
     black: new THREE.MeshStandardMaterial({ color: 0x151515, roughness: 0.9 }),
     post: new THREE.MeshStandardMaterial({ color: 0x8a9096, roughness: 0.6, metalness: 0.5 }),
     amber: new THREE.MeshBasicMaterial({ color: 0xffa31a }),
@@ -417,12 +443,9 @@ class Closure {
 
   buildConeMeshes() {
     const a = assets();
-    const n = this.cones.length;
-    this.coneMeshes = [new THREE.InstancedMesh(a.cone, a.orange, n), new THREE.InstancedMesh(a.band, a.white, n), new THREE.InstancedMesh(a.base, a.black, n)];
-    for (const mesh of this.coneMeshes) {
-      mesh.frustumCulled = false; // instances spread over a kilometre
-      this.group.add(mesh);
-    }
+    this.coneMesh = new THREE.InstancedMesh(a.coneGeo, a.coneMat, this.cones.length);
+    this.coneMesh.frustumCulled = false; // instances spread over a kilometre
+    this.group.add(this.coneMesh);
   }
 
   // Cone line x at road distance s (where the open lanes end), or null outside the closure
@@ -469,16 +492,10 @@ class Closure {
     }
 
     const a = assets();
-    a.white.emissiveIntensity = night ? 0.55 : 0.15;
-    a.orange.emissiveIntensity = night ? 0.3 : 0.12;
+    a.coneMat.emissiveIntensity = night ? 0.35 : 0.12;
     a.stripes.emissiveIntensity = night ? 0.45 : 0.1;
 
-    if (!this.coneMeshes) return;
-    const m = new THREE.Matrix4();
-    const q = new THREE.Quaternion();
-    const e = new THREE.Euler();
-    const p = new THREE.Vector3();
-    const one = new THREE.Vector3(1, 1, 1);
+    if (!this.coneMesh) return;
     let shown = 0;
     for (const cone of this.cones) {
       if (cone.knocked && !cone.rest) {
@@ -502,17 +519,15 @@ class Closure {
       const s = cone.s - cone.oz;
       if (s < nearS || s > farS) continue;
       const z = worldDistM - s;
-      p.set(cone.x + cone.ox + curveX(z), cone.oy + (cone.tilt > 0 ? 0.12 : 0), z);
-      e.set(0, curveYaw(z) + (cone.yawSpin || 0), cone.tilt, 'YXZ');
-      q.setFromEuler(e);
-      m.compose(p, q, one);
-      for (const mesh of this.coneMeshes) mesh.setMatrixAt(shown, m);
+      _conePos.set(cone.x + cone.ox + curveX(z), cone.oy + (cone.tilt > 0 ? 0.12 : 0), z);
+      _coneEuler.set(0, curveYaw(z) + (cone.yawSpin || 0), cone.tilt, 'YXZ');
+      _coneQuat.setFromEuler(_coneEuler);
+      _coneMat4.compose(_conePos, _coneQuat, _coneScale);
+      this.coneMesh.setMatrixAt(shown, _coneMat4);
       shown++;
     }
-    for (const mesh of this.coneMeshes) {
-      mesh.count = shown;
-      mesh.instanceMatrix.needsUpdate = true;
-    }
+    this.coneMesh.count = shown;
+    this.coneMesh.instanceMatrix.needsUpdate = true;
 
     this.animate(nowSec, night);
   }
@@ -520,7 +535,7 @@ class Closure {
   animate() {}
 
   dispose() {
-    this.coneMeshes?.forEach((mesh) => mesh.dispose());
+    this.coneMesh?.dispose();
     for (const d of this.ownDisposables) d.dispose();
   }
 }

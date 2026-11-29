@@ -570,12 +570,34 @@ function createHeadlightPoolTexture() {
   return tex;
 }
 
-function createTrackBrakeBoardTexture(meters) {
-  const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 256;
-  const ctx = canvas.getContext('2d');
+function colorizeGeo(geo, hex) {
+  const c = new THREE.Color(hex);
+  const n = geo.attributes.position.count;
+  const colors = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) {
+    colors[i * 3] = c.r;
+    colors[i * 3 + 1] = c.g;
+    colors[i * 3 + 2] = c.b;
+  }
+  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  return geo;
+}
 
+function sliceBoxUV(geo, rowIndex, rowCount, canvasH) {
+  const uv = geo.attributes.uv;
+  if (!uv) return geo;
+  const pad = 1 / canvasH;
+  const v0 = (rowCount - 1 - rowIndex) / rowCount + pad;
+  const v1 = (rowCount - rowIndex) / rowCount - pad;
+  const arr = uv.array;
+  for (let i = 1; i < arr.length; i += 2) {
+    arr[i] = v0 + arr[i] * (v1 - v0);
+  }
+  uv.needsUpdate = true;
+  return geo;
+}
+
+function drawTrackBrakeBoard(ctx, meters) {
   ctx.fillStyle = '#f8fafc';
   ctx.fillRect(0, 0, 256, 256);
 
@@ -595,18 +617,27 @@ function createTrackBrakeBoardTexture(meters) {
   ctx.fillStyle = '#0f172a';
   ctx.font = '900 108px system-ui, sans-serif';
   ctx.fillText(String(meters), 128, 150);
-
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
 }
 
-function createTrackChevronTexture(dir = -1) {
+function createTrackBrakeAtlas() {
+  const list = [150, 100, 50];
+  const rowH = 256;
   const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 192;
+  canvas.width = 256;
+  canvas.height = rowH * list.length;
   const ctx = canvas.getContext('2d');
+  list.forEach((meters, i) => {
+    ctx.save();
+    ctx.translate(0, i * rowH);
+    drawTrackBrakeBoard(ctx, meters);
+    ctx.restore();
+  });
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return { tex, list, rowCount: list.length, height: canvas.height };
+}
 
+function drawTrackChevron(ctx, dir = -1) {
   // High-contrast dark racing backing
   ctx.fillStyle = '#0f172a';
   ctx.fillRect(0, 0, 512, 192);
@@ -639,18 +670,27 @@ function createTrackChevronTexture(dir = -1) {
   ctx.strokeStyle = '#f8fafc';
   ctx.lineWidth = 8;
   ctx.strokeRect(4, 4, 504, 184);
-
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
 }
 
-function createTrackBridgeBannerTexture(variant = 0) {
+function createTrackChevronAtlas() {
+  const dirs = [-1, 1];
+  const rowH = 192;
   const canvas = document.createElement('canvas');
-  canvas.width = 1024;
-  canvas.height = 192;
+  canvas.width = 512;
+  canvas.height = rowH * dirs.length;
   const ctx = canvas.getContext('2d');
+  dirs.forEach((dir, i) => {
+    ctx.save();
+    ctx.translate(0, i * rowH);
+    drawTrackChevron(ctx, dir);
+    ctx.restore();
+  });
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return { tex, rowCount: dirs.length, height: canvas.height };
+}
 
+function drawTrackBridgeBanner(ctx, variant = 0) {
   const themes = [
     {
       bg1: '#991b1b',
@@ -713,10 +753,72 @@ function createTrackBridgeBannerTexture(variant = 0) {
   ctx.fillStyle = '#ffffff';
   ctx.font = '900 46px system-ui, sans-serif';
   ctx.fillText(th.main, 512, 130);
+}
 
+function createTrackBridgeBannerAtlas() {
+  const rowH = 192;
+  const rowCount = 3;
+  const canvas = document.createElement('canvas');
+  canvas.width = 1024;
+  canvas.height = rowH * rowCount;
+  const ctx = canvas.getContext('2d');
+  for (let i = 0; i < rowCount; i++) {
+    ctx.save();
+    ctx.translate(0, i * rowH);
+    drawTrackBridgeBanner(ctx, i);
+    ctx.restore();
+  }
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
+  return { tex, rowCount, height: canvas.height };
+}
+
+function drawHighwayGantryCanvas(ctx, textMain, textSub) {
+  ctx.fillStyle = '#046a38'; // Official Highway Green
+  ctx.fillRect(0, 0, 1024, 256);
+
+  ctx.strokeStyle = '#ffffff';
+  ctx.lineWidth = 10;
+  ctx.strokeRect(14, 14, 1024 - 28, 256 - 28);
+
+  // O-4 Highway Shield Badge
+  ctx.fillStyle = '#e11d48';
+  ctx.fillRect(48, 46, 130, 64);
+  ctx.fillStyle = '#ffffff';
+  ctx.font = '900 40px system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('O-4', 113, 92);
+
+  ctx.font = '900 54px system-ui, sans-serif';
+  ctx.fillText(textMain, 540, 106);
+
+  ctx.fillStyle = '#fde047';
+  ctx.font = '800 36px system-ui, sans-serif';
+  ctx.fillText(textSub, 540, 174);
+
+  // Downward lane arrows
+  for (let i = 0; i < 4; i++) {
+    const ax = 200 + i * 225;
+    ctx.fillStyle = '#ffffff';
+    ctx.fillText('↓', ax, 228);
+  }
+}
+
+function createHighwayGantryAtlas(signTexts) {
+  const rowH = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = 1024;
+  canvas.height = rowH * signTexts.length;
+  const ctx = canvas.getContext('2d');
+  signTexts.forEach(([t1, t2], i) => {
+    ctx.save();
+    ctx.translate(0, i * rowH);
+    drawHighwayGantryCanvas(ctx, t1, t2);
+    ctx.restore();
+  });
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return { tex, rowCount: signTexts.length, height: canvas.height };
 }
 
 function createTrackRunoffTexture() {
@@ -799,6 +901,7 @@ export class HighwayWorld {
 
     this.sceneryItems = [];
     this.lampFixtures = [];
+    this._sceneryDisposables = new Set();
     this.lampPoolMat = null;
     this.wetRoad = false;
     this.rainSystem = null;
@@ -1353,16 +1456,15 @@ export class HighwayWorld {
 
     const leftBarrierGeo = new THREE.BoxGeometry(0.65, 0.95, roadLength, 1, 1, zSegments);
     leftBarrierGeo.translate(-ROAD_HALF_WIDTH - 0.55, 0.47, -140);
-    const leftBarrier = new THREE.Mesh(leftBarrierGeo, barrierMat);
-    this.scene.add(leftBarrier);
-
     const rightBarrierGeo = new THREE.BoxGeometry(0.65, 0.95, roadLength, 1, 1, zSegments);
     rightBarrierGeo.translate(ROAD_HALF_WIDTH + 0.55, 0.47, -140);
-    const rightBarrier = new THREE.Mesh(rightBarrierGeo, barrierMat);
-    this.scene.add(rightBarrier);
+    const barriersGeo = mergeGeometries([leftBarrierGeo, rightBarrierGeo]);
+    leftBarrierGeo.dispose();
+    rightBarrierGeo.dispose();
+    const barriersMesh = new THREE.Mesh(barriersGeo, barrierMat);
+    this.scene.add(barriersMesh);
     this.barriers = [
-      { mesh: leftBarrier, side: -1, curvable: this.registerCurvableGeometry(leftBarrierGeo) },
-      { mesh: rightBarrier, side: 1, curvable: this.registerCurvableGeometry(rightBarrierGeo) },
+      { mesh: barriersMesh, curvable: this.registerCurvableGeometry(barriersGeo) },
     ];
   }
 
@@ -1403,8 +1505,11 @@ export class HighwayWorld {
     const road = this.roadCurvable;
     for (let i = 0; i < road.baseX.length; i++) road.baseX[i] = road.originalX[i] * widthScale;
     for (const b of this.barriers) {
-      const shift = b.side * (this.roadHalfWidth - ROAD_HALF_WIDTH);
-      for (let i = 0; i < b.curvable.baseX.length; i++) b.curvable.baseX[i] = b.curvable.originalX[i] + shift;
+      const shiftMag = this.roadHalfWidth - ROAD_HALF_WIDTH;
+      for (let i = 0; i < b.curvable.baseX.length; i++) {
+        const orig = b.curvable.originalX[i];
+        b.curvable.baseX[i] = orig + Math.sign(orig) * shiftMag;
+      }
       b.mesh.scale.y = mode === 'twoway' ? 0.75 : 1; // a lower roadside barrier
       // Hide concrete motorway barriers on the race track so run-off areas, kerbs & gravel traps are open!
       b.mesh.visible = mode !== 'track';
@@ -1424,17 +1529,9 @@ export class HighwayWorld {
 
     // Rebuild the roadside segments where the current ones are
     const zs = this.sceneryItems.map((seg) => seg.position.z);
-    for (const seg of this.sceneryItems) {
-      this.scene.remove(seg);
-      seg.traverse((o) => {
-        o.geometry?.dispose();
-        // The road streaks' material is shared with the traffic and outlives the segments
-        if (o.material && o.material !== wetStreakMaterial()) {
-          o.material.map?.dispose();
-          o.material.dispose();
-        }
-      });
-    }
+    for (const seg of this.sceneryItems) this.scene.remove(seg);
+    for (const d of this._sceneryDisposables) d.dispose();
+    this._sceneryDisposables.clear();
     this.sceneryItems = [];
     this.lampFixtures = [];
     this.buildRoadsideScenery();
@@ -1442,98 +1539,31 @@ export class HighwayWorld {
     this.applyWeather(this.weatherKey); // lamp & terrain colours for the new fixtures
   }
 
-  createHighwayGantrySign(textMain, textSub) {
-    const group = new THREE.Group();
-    const poleMat = new THREE.MeshStandardMaterial({
-      color: 0x64748b,
-      roughness: 0.4,
-      metalness: 0.8,
-    });
-
-    // Left & Right Support Truss Columns
-    const leftCol = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.26, 8.2, 12), poleMat);
-    leftCol.position.set(-ROAD_HALF_WIDTH - 1.2, 4.1, 0);
-    group.add(leftCol);
-
-    const rightCol = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.26, 8.2, 12), poleMat);
-    rightCol.position.set(ROAD_HALF_WIDTH + 1.2, 4.1, 0);
-    group.add(rightCol);
-
-    // Overhead Crossbeam
-    const beam = new THREE.Mesh(
-      new THREE.BoxGeometry((ROAD_HALF_WIDTH + 1.4) * 2, 0.38, 0.38),
-      poleMat
-    );
-    beam.position.set(0, 7.8, 0);
-    group.add(beam);
-
-    // Green Turkish Otoyol Signboard Canvas
-    const canvas = document.createElement('canvas');
-    canvas.width = 1024;
-    canvas.height = 256;
-    const ctx = canvas.getContext('2d');
-
-    ctx.fillStyle = '#046a38'; // Official Highway Green
-    ctx.fillRect(0, 0, 1024, 256);
-
-    ctx.strokeStyle = '#ffffff';
-    ctx.lineWidth = 10;
-    ctx.strokeRect(14, 14, 1024 - 28, 256 - 28);
-
-    // O-4 Highway Shield Badge
-    ctx.fillStyle = '#e11d48';
-    ctx.fillRect(48, 46, 130, 64);
-    ctx.fillStyle = '#ffffff';
-    ctx.font = '900 40px system-ui, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText('O-4', 113, 92);
-
-    ctx.font = '900 54px system-ui, sans-serif';
-    ctx.fillText(textMain, 540, 106);
-
-    ctx.fillStyle = '#fde047';
-    ctx.font = '800 36px system-ui, sans-serif';
-    ctx.fillText(textSub, 540, 174);
-
-    // Downward lane arrows
-    for (let i = 0; i < 4; i++) {
-      const ax = 200 + i * 225;
-      ctx.fillStyle = '#ffffff';
-      ctx.fillText('↓', ax, 228);
-    }
-
-    const signTex = new THREE.CanvasTexture(canvas);
-    signTex.colorSpace = THREE.SRGBColorSpace;
-    const signBoard = new THREE.Mesh(
-      new THREE.BoxGeometry(11.8, 2.5, 0.16),
-      new THREE.MeshBasicMaterial({ map: signTex })
-    );
-    signBoard.position.set(0, 7.6, 0.22);
-    group.add(signBoard);
-
-    return group;
-  }
-
   buildRoadsideScenery() {
+    const keep = (...items) => {
+      for (const item of items) if (item) this._sceneryDisposables.add(item);
+      return items[0];
+    };
     const half = this.roadHalfWidth;
     const twoWay = this.roadMode === 'twoway';
-    const poleMat = new THREE.MeshStandardMaterial({
+    const poleMat = keep(new THREE.MeshStandardMaterial({
       color: 0x475569,
       roughness: 0.4,
       metalness: 0.75,
-    });
+    }));
 
-    const lampGlowMat = new THREE.MeshBasicMaterial({
+    const lampGlowMat = keep(new THREE.MeshBasicMaterial({
       color: 0xffd27d,
-    });
+    }));
     this.lampFixtures.push(lampGlowMat);
 
     // The light the lamps throw on the road: a warm pool under each lamp head, brighter towards
     // the lanes than over the verge. One shared quad pair, drawn for every segment in one batch;
     // how bright it is follows the weather (preset.lampPool, see applyWeather).
-    this.lampPoolMat = fadeInFog(
+    const lampPoolTex = keep(createLampPoolTexture());
+    this.lampPoolMat = keep(fadeInFog(
       new THREE.MeshBasicMaterial({
-        map: createLampPoolTexture(),
+        map: lampPoolTex,
         color: 0xffc98c,
         transparent: true,
         opacity: 0,
@@ -1543,17 +1573,16 @@ export class HighwayWorld {
         polygonOffsetFactor: -1,
         polygonOffsetUnits: -1,
       })
-    );
+    ));
     const lampHeadX = half - 0.85; // |x| of the lamp heads (poleX - side * 2.2 below)
     const poolW = Math.min(11, half * 1.3);
-    const lampPoolGeo = roadQuads({ xs: [-half * 0.6, half * 0.6], width: poolW, y: 0.025 });
+    const lampPoolGeo = keep(roadQuads({ xs: [-half * 0.6, half * 0.6], width: poolW, y: 0.025 }));
     lampPoolGeo.translate(0, 0, -0.5).scale(1, 1, 15); // 15 m long, centred under the lamps
     // On a wet road: each lamp's reflection, a streak from its foot towards the viewer. The
     // texture is laid back to front (its bright part near the viewer, see STREAK_REACH).
-    const lampStreakGeo = roadQuads({ xs: [0], width: 1.1, hex: 0xffc277, k: 0.35, vNear: 1, vFar: 0 });
+    const lampStreakGeo = keep(roadQuads({ xs: [0], width: 1.1, hex: 0xffc277, k: 0.35, vNear: 1, vFar: 0 }));
 
-    const redReflectorMat = new THREE.MeshBasicMaterial({ color: 0xff2233 });
-    const whiteReflectorMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+    const reflectorMat = keep(new THREE.MeshBasicMaterial({ vertexColors: true }));
 
     // Create 18 repeating roadside segments spanning Z from +40 to -320 (spacing = 20m)
     const numSegments = 18;
@@ -1564,198 +1593,196 @@ export class HighwayWorld {
       ['ANKARA / KOCAELİ', 'SOL ŞERİT SÜREKLİ İŞGAL EDİLEMEZ'],
       ['FSM KÖPRÜSÜ  •  LEVENT', 'HIZ SINIRI 120 KM/S  •  RADAR KONTROL'],
     ];
+    const gantryAtlas = createHighwayGantryAtlas(signTexts);
+    keep(gantryAtlas.tex);
+    const gantrySignMat = keep(new THREE.MeshBasicMaterial({ map: gantryAtlas.tex }));
 
     // Every building shares one material (they were identical per-building copies)
-    const buildingMat = new THREE.MeshStandardMaterial({
+    const buildingMat = keep(new THREE.MeshStandardMaterial({
       color: 0x0d1320,
       roughness: 0.85,
-    });
+    }));
 
     // Shared tunnel materials
-    const tunnelTileTex = createTunnelTileTexture();
-    const tunnelWallMat = new THREE.MeshStandardMaterial({
+    const tunnelTileTex = keep(createTunnelTileTexture());
+    const tunnelWallMat = keep(new THREE.MeshStandardMaterial({
       map: tunnelTileTex,
       roughness: 0.45,
       metalness: 0.15,
       side: THREE.DoubleSide,
-    });
-    const tunnelCeilingMat = new THREE.MeshStandardMaterial({
+    }));
+    const tunnelCeilingMat = keep(new THREE.MeshStandardMaterial({
       color: 0x1e2633,
       roughness: 0.85,
       metalness: 0.1,
       side: THREE.DoubleSide,
-    });
-    const tunnelLightMat = new THREE.MeshBasicMaterial({
+    }));
+    const tunnelLightMat = keep(new THREE.MeshBasicMaterial({
       color: 0xffea92, // warm sodium yellow-amber
-    });
-    const tunnelPortalSignMat = new THREE.MeshBasicMaterial({
-      map: createTunnelSignTexture(),
-    });
-    const tunnelFrameMat = new THREE.MeshStandardMaterial({
+    }));
+    const tunnelPortalTex = keep(createTunnelSignTexture());
+    const tunnelPortalSignMat = keep(new THREE.MeshBasicMaterial({
+      map: tunnelPortalTex,
+    }));
+    const tunnelFrameMat = keep(new THREE.MeshStandardMaterial({
       color: 0x1e293b,
       roughness: 0.6,
       metalness: 0.35,
-    });
+    }));
 
     // Shared bridge materials
-    const bridgeTrussMat = new THREE.MeshStandardMaterial({
-      color: 0x475569,
-      roughness: 0.38,
-      metalness: 0.75,
-    });
-    const bridgeCableMat = new THREE.MeshStandardMaterial({
+    const bridgeCableMat = keep(new THREE.MeshStandardMaterial({
       color: 0x64748b,
       roughness: 0.3,
       metalness: 0.85,
-    });
-    const bridgeWaterMat = new THREE.MeshStandardMaterial({
+    }));
+    const bridgeWaterMat = keep(new THREE.MeshStandardMaterial({
       color: 0x051329,
       roughness: 0.12,
       metalness: 0.94,
-    });
-    const bridgeNeonRedMat = new THREE.MeshBasicMaterial({
+    }));
+    const bridgeNeonRedMat = keep(new THREE.MeshBasicMaterial({
       color: 0xf43f5e, // Turkish flag glowing red neon
-    });
-    const bridgeSignMat = new THREE.MeshBasicMaterial({
-      map: createBridgeSignTexture(),
-    });
-    const bridgePylonMat = new THREE.MeshStandardMaterial({
+    }));
+    const bridgeSignTex = keep(createBridgeSignTexture());
+    const bridgeSignMat = keep(new THREE.MeshBasicMaterial({
+      map: bridgeSignTex,
+    }));
+    const bridgePylonMat = keep(new THREE.MeshStandardMaterial({
       color: 0xcfd8dc,
       roughness: 0.5,
       metalness: 0.35,
-    });
+    }));
 
     // Shared track materials (Intercity İstanbul Park Grand Prix Circuit)
-    const trackArmcoMat = new THREE.MeshStandardMaterial({
+    const trackArmcoMat = keep(new THREE.MeshStandardMaterial({
       color: 0x94a3b8,
       roughness: 0.35,
       metalness: 0.8,
-    });
-    const trackMarshalOrangeMat = new THREE.MeshStandardMaterial({
+    }));
+    const trackMarshalOrangeMat = keep(new THREE.MeshStandardMaterial({
       color: 0xf97316,
       roughness: 0.5,
       metalness: 0.3,
-    });
-    const trackCatchFenceMat = new THREE.MeshStandardMaterial({
+    }));
+    const trackCatchFenceMat = keep(new THREE.MeshStandardMaterial({
       color: 0x334155,
       roughness: 0.5,
       metalness: 0.7,
       transparent: true,
       opacity: 0.52,
       side: THREE.DoubleSide,
-    });
-    const trackRunoffTex = createTrackRunoffTexture();
+    }));
+    const trackRunoffTex = keep(createTrackRunoffTexture());
     trackRunoffTex.repeat.set(1, 2);
-    const trackRunoffMat = new THREE.MeshStandardMaterial({
+    const trackRunoffMat = keep(new THREE.MeshStandardMaterial({
       map: trackRunoffTex,
       roughness: 0.65,
       metalness: 0.1,
-    });
-    const trackGravelMat = new THREE.MeshStandardMaterial({
+    }));
+    const trackGravelMat = keep(new THREE.MeshStandardMaterial({
       color: 0xc2a878,
       roughness: 0.96,
       metalness: 0.02,
-    });
-    const trackTurfMat = new THREE.MeshStandardMaterial({
-      color: 0x16381d,
-      roughness: 0.9,
-    });
-    const trackHillMat = new THREE.MeshStandardMaterial({
+    }));
+    const trackHillMat = keep(new THREE.MeshStandardMaterial({
       color: 0x19421e,
       roughness: 0.95,
-    });
-    const trackTreeMat = new THREE.MeshStandardMaterial({
+    }));
+    const trackTreeMat = keep(new THREE.MeshStandardMaterial({
       color: 0x0f2e15,
       roughness: 0.9,
-    });
+    }));
     this.trackHillMat = trackHillMat;
     this.trackTreeMat = trackTreeMat;
 
-    const trackFinishLineMat = new THREE.MeshBasicMaterial({
-      map: createTrackFinishLineTexture(),
-    });
-    const trackGridLineMat = new THREE.MeshBasicMaterial({
+    const trackFinishTex = keep(createTrackFinishLineTexture());
+    const trackFinishLineMat = keep(new THREE.MeshBasicMaterial({
+      map: trackFinishTex,
+    }));
+    const trackGridLineMat = keep(new THREE.MeshBasicMaterial({
       color: 0xf8fafc,
-    });
-    const trackGantryMat = new THREE.MeshBasicMaterial({
-      map: createTrackStartGantryTexture(),
-    });
-    const trackGantryFrameMat = new THREE.MeshStandardMaterial({
+    }));
+    const trackGantryTex = keep(createTrackStartGantryTexture());
+    const trackGantryMat = keep(new THREE.MeshBasicMaterial({
+      map: trackGantryTex,
+    }));
+    const trackGantryFrameMat = keep(new THREE.MeshStandardMaterial({
       color: 0x0f172a,
       roughness: 0.4,
       metalness: 0.7,
-    });
-    const trackPitGarageMat = new THREE.MeshStandardMaterial({
+    }));
+    const trackPitGarageMat = keep(new THREE.MeshStandardMaterial({
       color: 0x1e293b,
       roughness: 0.55,
       metalness: 0.3,
-    });
-    const trackPitGlassMat = new THREE.MeshStandardMaterial({
+    }));
+    const trackPitGlassMat = keep(new THREE.MeshStandardMaterial({
       color: 0x38bdf8,
       roughness: 0.15,
       metalness: 0.85,
-    });
-    const trackPitLightMat = new THREE.MeshBasicMaterial({
+    }));
+    const trackPitLightMat = keep(new THREE.MeshBasicMaterial({
       color: 0xfffbeb,
-    });
-    const trackGrandstandSeatRedMat = new THREE.MeshStandardMaterial({
-      color: 0xdc2626,
+    }));
+    const trackGrandstandSeatMat = keep(new THREE.MeshStandardMaterial({
+      vertexColors: true,
       roughness: 0.6,
-    });
-    const trackGrandstandSeatWhiteMat = new THREE.MeshStandardMaterial({
-      color: 0xf8fafc,
-      roughness: 0.6,
-    });
-    const trackGrandstandSeatBlueMat = new THREE.MeshStandardMaterial({
-      color: 0x0284c7,
-      roughness: 0.6,
-    });
-    const trackGrandstandRoofMat = new THREE.MeshStandardMaterial({
+    }));
+    const trackGrandstandRoofMat = keep(new THREE.MeshStandardMaterial({
       color: 0xf1f5f9,
       roughness: 0.35,
       metalness: 0.25,
       side: THREE.DoubleSide,
-    });
-    const trackTireRedMat = new THREE.MeshStandardMaterial({
+    }));
+    const trackTireRedMat = keep(new THREE.MeshStandardMaterial({
       color: 0xdc2626,
       roughness: 0.88,
-    });
-    const trackTireWhiteMat = new THREE.MeshStandardMaterial({
-      color: 0xf8fafc,
-      roughness: 0.85,
-    });
-    const trackTireBlueMat = new THREE.MeshStandardMaterial({
-      color: 0x0891b2,
-      roughness: 0.88,
-    });
-    const trackFloodlightPoleMat = new THREE.MeshStandardMaterial({
+    }));
+    const trackTireMat = keep(new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.87,
+    }));
+    const trackFloodlightPoleMat = keep(new THREE.MeshStandardMaterial({
       color: 0xe2e8f0,
       roughness: 0.3,
       metalness: 0.65,
-    });
-    const trackFloodlightGlowMat = new THREE.MeshBasicMaterial({
+    }));
+    const trackFloodlightGlowMat = keep(new THREE.MeshBasicMaterial({
       color: 0xffffff,
-    });
+    }));
     this.lampFixtures.push(trackFloodlightGlowMat);
-    const trackLedFlagMat = new THREE.MeshBasicMaterial({
+    const trackLedFlagMat = keep(new THREE.MeshBasicMaterial({
       color: 0x22c55e,
-    });
-    const trackTurkishFlagMat = new THREE.MeshBasicMaterial({
+    }));
+    const trackTurkishFlagMat = keep(new THREE.MeshBasicMaterial({
       color: 0xe11d48,
       side: THREE.DoubleSide,
-    });
-    const trackBrake150Mat = new THREE.MeshBasicMaterial({ map: createTrackBrakeBoardTexture(150) });
-    const trackBrake100Mat = new THREE.MeshBasicMaterial({ map: createTrackBrakeBoardTexture(100) });
-    const trackBrake50Mat = new THREE.MeshBasicMaterial({ map: createTrackBrakeBoardTexture(50) });
-    this.trackBrakeMats = { 150: trackBrake150Mat, 100: trackBrake100Mat, 50: trackBrake50Mat };
+    }));
 
-    const trackChevronLeftMat = new THREE.MeshBasicMaterial({ map: createTrackChevronTexture(-1) });
-    const trackChevronRightMat = new THREE.MeshBasicMaterial({ map: createTrackChevronTexture(1) });
-    this.trackBridgeBannerMats = [
-      new THREE.MeshBasicMaterial({ map: createTrackBridgeBannerTexture(0) }),
-      new THREE.MeshBasicMaterial({ map: createTrackBridgeBannerTexture(1) }),
-      new THREE.MeshBasicMaterial({ map: createTrackBridgeBannerTexture(2) }),
-    ];
+    const brakeAtlas = createTrackBrakeAtlas();
+    keep(brakeAtlas.tex);
+    const trackBrakeAtlasMat = keep(new THREE.MeshBasicMaterial({ map: brakeAtlas.tex }));
+    this.trackBrakeGeos = Object.fromEntries(
+      brakeAtlas.list.map((meters, idx) => [
+        meters,
+        keep(sliceBoxUV(new THREE.BoxGeometry(1.35, 1.35, 0.08), idx, brakeAtlas.rowCount, brakeAtlas.height)),
+      ])
+    );
+
+    const chevronAtlas = createTrackChevronAtlas();
+    keep(chevronAtlas.tex);
+    const trackChevronMat = keep(new THREE.MeshBasicMaterial({ map: chevronAtlas.tex }));
+    const trackChevronLeftGeo = keep(
+      sliceBoxUV(new THREE.BoxGeometry(3.4, 1.15, 0.1), 0, chevronAtlas.rowCount, chevronAtlas.height)
+    );
+    const trackChevronRightGeo = keep(
+      sliceBoxUV(new THREE.BoxGeometry(3.4, 1.15, 0.1), 1, chevronAtlas.rowCount, chevronAtlas.height)
+    );
+
+    const bannerAtlas = createTrackBridgeBannerAtlas();
+    keep(bannerAtlas.tex);
+    const trackBridgeBannerAtlasMat = keep(new THREE.MeshBasicMaterial({ map: bannerAtlas.tex }));
 
     // Static pieces of a segment are baked into one geometry per material, so each segment
     // costs ~5 draw calls instead of ~10 (x18 segments, and again for the rear-view mirror)
@@ -1768,6 +1795,278 @@ export class HighwayWorld {
       _q.setFromEuler(_e.set(rx, ry, rz));
       return geo.applyMatrix4(_m.compose(_p.set(x, y, z), _q, _s));
     };
+    const mergeAndDispose = (parts) => {
+      const geo = keep(mergeGeometries(parts));
+      for (const p of parts) p.dispose();
+      return geo;
+    };
+
+    // --- Shared Segment-Invariant Geometries (hoisted out of the loop for InstancedMesh batching) ---
+    const reflectorsGeo = mergeAndDispose([
+      colorizeGeo(placed(new THREE.BoxGeometry(0.12, 0.22, 0.08), -half - 0.55, twoWay ? 0.8 : 1.05, 0), 0xff2233),
+      colorizeGeo(placed(new THREE.BoxGeometry(0.12, 0.22, 0.08), half + 0.55, twoWay ? 0.8 : 1.05, 0), 0xffffff),
+    ]);
+
+    const hwPoleParts = [];
+    const hwBulbParts = [];
+    [-1, 1].forEach((side) => {
+      const poleX = side * (half + 1.35);
+      hwPoleParts.push(placed(new THREE.CylinderGeometry(0.1, 0.14, 8.8, 8), poleX, 4.4, 0));
+      hwPoleParts.push(placed(new THREE.BoxGeometry(2.6, 0.1, 0.1), poleX - side * 1.2, 8.6, 0, 0, 0, side * 0.12));
+      hwBulbParts.push(placed(new THREE.BoxGeometry(0.75, 0.08, 0.32), poleX - side * 2.2, 8.45, 0));
+    });
+    const hwPoleGeo = mergeAndDispose(hwPoleParts);
+    const hwBulbGeo = mergeAndDispose(hwBulbParts);
+
+    const gantryFrameGeo = mergeAndDispose([
+      placed(new THREE.CylinderGeometry(0.22, 0.26, 8.2, 12), -ROAD_HALF_WIDTH - 1.2, 4.1, 0),
+      placed(new THREE.CylinderGeometry(0.22, 0.26, 8.2, 12), ROAD_HALF_WIDTH + 1.2, 4.1, 0),
+      placed(new THREE.BoxGeometry((ROAD_HALF_WIDTH + 1.4) * 2, 0.38, 0.38), 0, 7.8, 0),
+    ]);
+    const gantrySignGeos = signTexts.map((_, idx) =>
+      keep(
+        sliceBoxUV(
+          placed(new THREE.BoxGeometry(11.8, 2.5, 0.16), 0, 7.6, 0.22),
+          idx,
+          gantryAtlas.rowCount,
+          gantryAtlas.height
+        )
+      )
+    );
+
+    // Tunnel invariant geometries
+    const archRadius = half + 1.8;
+    const tunnelArchGeo = keep(new THREE.CylinderGeometry(archRadius, archRadius, spacing, 16, 1, true, 0, Math.PI));
+    tunnelArchGeo.rotateX(Math.PI / 2);
+    tunnelArchGeo.scale(1, 0.68, 1);
+    tunnelArchGeo.translate(0, 0.35, 0);
+    const tunnelWallGeo = mergeAndDispose([
+      placed(new THREE.BoxGeometry(0.35, 3.2, spacing), -half - 1.5, 1.6, 0),
+      placed(new THREE.BoxGeometry(0.35, 3.2, spacing), half + 1.5, 1.6, 0),
+      placed(new THREE.BoxGeometry(1.2, 0.45, spacing), -half - 0.7, 0.22, 0),
+      placed(new THREE.BoxGeometry(1.2, 0.45, spacing), half + 0.7, 0.22, 0),
+    ]);
+    const tunnelLightGeo = mergeAndDispose([
+      placed(new THREE.BoxGeometry(0.25, 0.08, spacing), -5.8, 6.2, 0),
+      placed(new THREE.BoxGeometry(0.25, 0.08, spacing), 5.8, 6.2, 0),
+    ]);
+    const tunnelJetGeo = mergeAndDispose([
+      placed(new THREE.CylinderGeometry(0.42, 0.42, 3.4, 12), -3.6, 6.1, 0, Math.PI / 2, 0, 0),
+      placed(new THREE.CylinderGeometry(0.42, 0.42, 3.4, 12), 3.6, 6.1, 0, Math.PI / 2, 0, 0),
+    ]);
+    const tunnelPortalFrameGeo = mergeAndDispose([
+      placed(new THREE.BoxGeometry(2.0, 9.4, 2.5), -half - 2.2, 4.7, 0),
+      placed(new THREE.BoxGeometry(2.0, 9.4, 2.5), half + 2.2, 4.7, 0),
+      placed(new THREE.BoxGeometry((half + 3.2) * 2, 2.4, 2.5), 0, 8.6, 0),
+    ]);
+    const tunnelPortalSignGeo = keep(new THREE.BoxGeometry((half + 2.6) * 2, 2.0, 0.12));
+
+    // Bridge invariant geometries
+    const railingParts = [];
+    const cableParts = [];
+    [-1, 1].forEach((side) => {
+      const rx = side * (half + 0.85);
+      railingParts.push(placed(new THREE.BoxGeometry(0.16, 0.12, spacing), rx, 1.45, 0));
+      railingParts.push(placed(new THREE.BoxGeometry(0.16, 0.12, spacing), rx, 0.35, 0));
+      for (let k = -2; k <= 2; k++) {
+        railingParts.push(placed(new THREE.BoxGeometry(0.12, 1.3, 0.12), rx, 0.9, k * 4));
+      }
+      const cx = side * (half + 1.3);
+      cableParts.push(placed(new THREE.CylinderGeometry(0.12, 0.12, spacing, 8), cx, 12, 0, Math.PI / 2, 0, 0));
+      for (let k = -1.5; k <= 1.5; k++) {
+        cableParts.push(placed(new THREE.CylinderGeometry(0.02, 0.02, 11, 6), cx, 6.5, k * 5));
+      }
+    });
+    const bridgeRailingGeo = mergeAndDispose(railingParts);
+    const bridgeCableGeo = mergeAndDispose(cableParts);
+    const bridgeWaterGeo = keep(new THREE.PlaneGeometry(260, spacing));
+    bridgeWaterGeo.rotateX(-Math.PI / 2);
+    bridgeWaterGeo.translate(0, -4.5, 0);
+    const bridgePylonGeo = mergeAndDispose([
+      placed(new THREE.BoxGeometry(1.8, 48, 2.6), -half - 3.2, 21, 0),
+      placed(new THREE.BoxGeometry(1.8, 48, 2.6), half + 3.2, 21, 0),
+      placed(new THREE.BoxGeometry((half + 4.2) * 2, 1.8, 2.6), 0, 9.2, 0),
+      placed(new THREE.BoxGeometry((half + 4.2) * 2, 1.4, 2.2), 0, 28, 0),
+      placed(new THREE.BoxGeometry((half + 4.2) * 2, 1.6, 2.4), 0, 44, 0),
+    ]);
+    const bridgePylonNeonGeo = mergeAndDispose([
+      placed(new THREE.BoxGeometry(0.18, 48, 0.18), -half - 4.15, 21, 0),
+      placed(new THREE.BoxGeometry(0.18, 48, 0.18), half + 4.15, 21, 0),
+    ]);
+    const bridgeSignGeo = keep(new THREE.BoxGeometry(13.5, 2.2, 0.14));
+
+    // Track invariant geometries
+    const runoffWidth = 6.2;
+    const trackRunoffGeo = mergeAndDispose(
+      [-1, 1].map((side) => {
+        const rx = side * (half + 0.5 + runoffWidth * 0.5);
+        const rGeo = new THREE.PlaneGeometry(runoffWidth, spacing);
+        rGeo.rotateX(-Math.PI / 2);
+        if (side < 0) rGeo.rotateY(Math.PI);
+        rGeo.translate(rx, 0.012, 0);
+        return rGeo;
+      })
+    );
+    const barrierX = half + 6.7;
+    const trackArmcoParts = [];
+    const trackMarshalParts = [];
+    const trackFenceParts = [];
+    [-1, 1].forEach((side) => {
+      const bx = side * barrierX;
+      trackArmcoParts.push(placed(new THREE.BoxGeometry(0.18, 0.28, spacing), bx, 0.32, 0));
+      trackArmcoParts.push(placed(new THREE.BoxGeometry(0.18, 0.28, spacing), bx, 0.68, 0));
+      trackArmcoParts.push(placed(new THREE.BoxGeometry(0.18, 0.28, spacing), bx, 1.04, 0));
+      trackMarshalParts.push(placed(new THREE.BoxGeometry(0.22, 1.15, 1.8), bx - side * 0.03, 0.6, -7.5));
+      for (let k = -2; k <= 2; k++) {
+        const pz = k * 4.5;
+        trackArmcoParts.push(placed(new THREE.BoxGeometry(0.14, 4.2, 0.14), bx + side * 0.12, 2.1, pz));
+        trackArmcoParts.push(placed(new THREE.BoxGeometry(0.95, 0.1, 0.1), bx - side * 0.28, 4.35, pz, 0, 0, side * 0.35));
+      }
+      trackFenceParts.push(placed(new THREE.PlaneGeometry(spacing, 3.0), bx + side * 0.05, 2.7, 0, 0, Math.PI / 2, 0));
+    });
+    const trackArmcoGeo = mergeAndDispose(trackArmcoParts);
+    const trackMarshalGeo = mergeAndDispose(trackMarshalParts);
+    const trackFenceGeo = mergeAndDispose(trackFenceParts);
+    const trackFinishLineGeo = keep(new THREE.PlaneGeometry(half * 2 + 1.2, 3.2));
+    const trackGridParts = [];
+    [-3.2, 3.2].forEach((gx, gIdx) => {
+      const gz = gIdx === 0 ? -3.5 : 3.5;
+      trackGridParts.push(placed(new THREE.PlaneGeometry(2.5, 0.18), gx, 0.02, gz - 2.1, -Math.PI / 2, 0, 0));
+      trackGridParts.push(placed(new THREE.PlaneGeometry(0.16, 1.8), gx - 1.17, 0.02, gz - 1.2, -Math.PI / 2, 0, 0));
+      trackGridParts.push(placed(new THREE.PlaneGeometry(0.16, 1.8), gx + 1.17, 0.02, gz - 1.2, -Math.PI / 2, 0, 0));
+    });
+    const trackGridGeo = mergeAndDispose(trackGridParts);
+
+    const spanW = (half + 2.8) * 2;
+    const trackGantryFrameGeo = mergeAndDispose([
+      placed(new THREE.BoxGeometry(0.55, 9.8, 0.55), -half - 2.6, 4.9, 0),
+      placed(new THREE.BoxGeometry(0.55, 9.8, 0.55), half + 2.6, 4.9, 0),
+      placed(new THREE.BoxGeometry(spanW, 0.5, 0.5), 0, 9.4, 0),
+      placed(new THREE.BoxGeometry(spanW, 0.35, 0.35), 0, 7.6, 0),
+    ]);
+    const trackGantrySignGeo = keep(new THREE.BoxGeometry(half * 2 + 2.4, 2.5, 0.18));
+
+    const ovSpan = (barrierX + 1.5) * 2;
+    const trackOvBridgeFrameGeo = mergeAndDispose([
+      placed(new THREE.BoxGeometry(1.4, 9.2, 2.2), -barrierX - 1.2, 4.6, 0),
+      placed(new THREE.BoxGeometry(1.4, 9.2, 2.2), barrierX + 1.2, 4.6, 0),
+      placed(new THREE.BoxGeometry(ovSpan, 0.8, 2.4), 0, 8.4, 0),
+    ]);
+    this.trackBridgeBannerGeos = [0, 1, 2].map((idx) =>
+      keep(
+        sliceBoxUV(
+          new THREE.BoxGeometry(ovSpan - 1.2, 1.9, 0.16),
+          idx,
+          bannerAtlas.rowCount,
+          bannerAtlas.height
+        )
+      )
+    );
+
+    const pitX = half + 12.0;
+    const trackPitBodyGeo = mergeAndDispose([
+      placed(new THREE.BoxGeometry(0.55, 1.35, spacing), half + 1.8, 0.68, 0),
+      placed(new THREE.BoxGeometry(9.0, 8.2, spacing - 0.3), pitX, 4.1, 0),
+    ]);
+    const trackPitGlassGeo = mergeAndDispose([
+      placed(new THREE.BoxGeometry(1.1, 1.2, 3.8), half + 1.9, 1.95, 0),
+      placed(new THREE.BoxGeometry(0.3, 2.6, spacing - 0.6), pitX - 4.42, 5.8, 0),
+    ]);
+    const trackPitRoofGeo = mergeAndDispose([
+      placed(new THREE.BoxGeometry(11.4, 0.45, spacing), pitX - 0.8, 8.35, 0),
+    ]);
+    const trackPitLightGeo = mergeAndDispose(
+      [-1, 1].map((gBay) => placed(new THREE.BoxGeometry(0.25, 2.8, 6.5), pitX - 4.45, 1.5, gBay * 4.8))
+    );
+    const trackPitRedGeo = mergeAndDispose([
+      placed(new THREE.BoxGeometry(0.35, 0.85, spacing - 0.2), pitX - 4.45, 3.55, 0),
+    ]);
+
+    const txTower = half + 18.5;
+    const trackTowerStructGeo = mergeAndDispose([
+      placed(new THREE.CylinderGeometry(2.6, 3.2, 24.0, 8), txTower, 12.0, 0),
+      placed(new THREE.CylinderGeometry(5.4, 4.9, 1.1, 8), txTower, 27.6, 0),
+      placed(new THREE.CylinderGeometry(0.18, 0.18, 6.0, 6), txTower, 31.0, 0),
+    ]);
+    const trackTowerGlassGeo = mergeAndDispose([
+      placed(new THREE.CylinderGeometry(4.8, 3.0, 5.2, 8), txTower, 24.5, 0),
+    ]);
+
+    const gsBaseX = -barrierX - 2.2;
+    const gsColors = [0xdc2626, 0xf8fafc, 0x0284c7];
+    const trackGrandstandSeatGeos = [0, 1, 2].map((mod) =>
+      mergeAndDispose(
+        [0, 1, 2, 3, 4].map((tier) => {
+          const tH = 0.8 + tier * 0.85;
+          return colorizeGeo(
+            placed(new THREE.BoxGeometry(1.85, tH, spacing - 0.2), gsBaseX - tier * 1.85, tH * 0.5, 0),
+            gsColors[(tier + mod) % 3]
+          );
+        })
+      )
+    );
+    const trackGrandstandRoofGeo = mergeAndDispose([
+      placed(new THREE.BoxGeometry(11.8, 0.24, spacing - 0.1), gsBaseX - 3.6, 7.6, 0, 0, 0, -0.14),
+      placed(new THREE.ConeGeometry(4.2, 2.2, 4), gsBaseX - 3.6, 8.7, 0, 0, Math.PI / 4, 0),
+    ]);
+    const trackGrandstandMastGeo = mergeAndDispose([
+      placed(new THREE.CylinderGeometry(0.18, 0.28, 13.5, 8), gsBaseX - 8.8, 6.75, 0, 0, 0, -0.1),
+      placed(new THREE.CylinderGeometry(0.05, 0.05, 7.2, 6), gsBaseX - 5.2, 10.2, 0, 0, 0, 0.72),
+    ]);
+
+    const makeGravelGeo = (side) => {
+      const g = keep(new THREE.PlaneGeometry(4.2, spacing));
+      g.rotateX(-Math.PI / 2);
+      g.translate(side * (half + 4.3), 0.022, 0);
+      return g;
+    };
+    const trackGravelGeos = { [-1]: makeGravelGeo(-1), [1]: makeGravelGeo(1) };
+    const tireColors = [0xdc2626, 0xf8fafc, 0x0891b2];
+    const makeTireGeo = (side, mod) => {
+      const parts = [];
+      const tireX = side * (barrierX - 0.55);
+      for (let row = 0; row < 3; row++) {
+        for (let col = -4; col <= 4; col++) {
+          const tGeo = placed(
+            new THREE.CylinderGeometry(0.42, 0.42, 0.36, 8),
+            tireX,
+            0.2 + row * 0.36,
+            col * 2.1,
+            0,
+            0,
+            Math.PI / 2
+          );
+          parts.push(colorizeGeo(tGeo, tireColors[Math.abs(row + col + mod) % 3]));
+        }
+      }
+      return mergeAndDispose(parts);
+    };
+    const trackTireGeos = {
+      [-1]: [0, 1, 2].map((m) => makeTireGeo(-1, m)),
+      [1]: [0, 1, 2].map((m) => makeTireGeo(1, m)),
+    };
+
+    const trackFloodlightPoleGeos = [1, -1].map((flSide) => {
+      const flX = flSide * (barrierX + 1.6);
+      return mergeAndDispose([
+        placed(new THREE.CylinderGeometry(0.22, 0.36, 17.0, 8), flX, 8.5, 0),
+        placed(new THREE.BoxGeometry(3.4, 0.22, 0.8), flX, 16.7, 0),
+      ]);
+    });
+    const trackFloodlightLampGeos = [1, -1].map((flSide) => {
+      const flX = flSide * (barrierX + 1.6);
+      return mergeAndDispose(
+        [-1, 0, 1].map((k) => placed(new THREE.BoxGeometry(0.85, 0.52, 0.4), flX + k * 1.05, 16.9, 0.3, 0.25, 0, 0))
+      );
+    });
+    const trackFlagPoleGeos = [1, -1].map((flagSide) =>
+      keep(placed(new THREE.CylinderGeometry(0.06, 0.08, 7.5, 6), flagSide * (barrierX + 0.9), 3.75, -5))
+    );
+    const trackFlagClothGeos = [1, -1].map((flagSide) =>
+      keep(placed(new THREE.PlaneGeometry(1.9, 1.15), flagSide * (barrierX + 0.9) - flagSide * 0.95, 6.8, -5, 0, 0.2, 0))
+    );
+    const trackLedPanelGeo = keep(placed(new THREE.BoxGeometry(1.1, 0.85, 0.12), barrierX - 0.2, 2.2, 4));
+    const trackBrakePoleGeo = keep(new THREE.CylinderGeometry(0.06, 0.06, 1.45, 6));
 
     for (let i = 0; i < numSegments; i++) {
       const z = 40 - i * spacing;
@@ -1776,35 +2075,13 @@ export class HighwayWorld {
       segGroup.position.z = z;
 
       // 1. Reflective Cat-Eye Posts on top of Jersey Barriers (Hidden in track mode)
-      const leftRef = new THREE.Mesh(
-        placed(new THREE.BoxGeometry(0.12, 0.22, 0.08), -half - 0.55, twoWay ? 0.8 : 1.05, 0),
-        redReflectorMat
-      );
-      segGroup.add(leftRef);
-      segGroup.leftRef = leftRef;
-
-      const rightRef = new THREE.Mesh(
-        placed(new THREE.BoxGeometry(0.12, 0.22, 0.08), half + 0.55, twoWay ? 0.8 : 1.05, 0),
-        whiteReflectorMat
-      );
-      segGroup.add(rightRef);
-      segGroup.rightRef = rightRef;
+      const reflectors = new THREE.Mesh(reflectorsGeo, reflectorMat);
+      segGroup.add(reflectors);
+      segGroup.reflectors = reflectors;
 
       // --- A. HIGHWAY GROUP ---
       const highwayGroup = new THREE.Group();
-      const poleParts = [];
-      const bulbParts = [];
       const buildingParts = [];
-
-      // Highway Streetlights (Left & Right tall curved poles)
-      [-1, 1].forEach((side) => {
-        const poleX = side * (half + 1.35);
-        poleParts.push(placed(new THREE.CylinderGeometry(0.1, 0.14, 8.8, 8), poleX, 4.4, 0));
-        poleParts.push(
-          placed(new THREE.BoxGeometry(2.6, 0.1, 0.1), poleX - side * 1.2, 8.6, 0, 0, 0, side * 0.12)
-        );
-        bulbParts.push(placed(new THREE.BoxGeometry(0.75, 0.08, 0.32), poleX - side * 2.2, 8.45, 0));
-      });
 
       // Distant City Buildings Silhouette
       [-1, 1].forEach((side) => {
@@ -1820,12 +2097,11 @@ export class HighwayWorld {
         );
       });
 
-      highwayGroup.add(new THREE.Mesh(mergeGeometries(poleParts), poleMat));
-      highwayGroup.add(new THREE.Mesh(mergeGeometries(bulbParts), lampGlowMat));
-      const buildings = new THREE.Mesh(mergeGeometries(buildingParts), buildingMat);
+      highwayGroup.add(new THREE.Mesh(hwPoleGeo, poleMat));
+      highwayGroup.add(new THREE.Mesh(hwBulbGeo, lampGlowMat));
+      const buildings = new THREE.Mesh(mergeAndDispose(buildingParts), buildingMat);
       buildings.layers.set(MIRROR_SKIP_LAYER);
       highwayGroup.add(buildings);
-      [...poleParts, ...bulbParts, ...buildingParts].forEach((g) => g.dispose());
 
       // Light of the two lamps on the road, and their reflections when it is wet (turned
       // towards the viewer every frame, see update)
@@ -1840,62 +2116,28 @@ export class HighwayWorld {
 
       // Overhead Highway Gantry Sign every 6 segments
       if (i % 6 === 2 && !twoWay) {
-        const [t1, t2] = signTexts[Math.floor(i / 6) % signTexts.length];
-        const gantry = this.createHighwayGantrySign(t1, t2);
-        highwayGroup.add(gantry);
+        const signIdx = Math.floor(i / 6) % signTexts.length;
+        highwayGroup.add(new THREE.Mesh(gantryFrameGeo, poleMat));
+        highwayGroup.add(new THREE.Mesh(gantrySignGeos[signIdx], gantrySignMat));
       }
       segGroup.add(highwayGroup);
       segGroup.highwayGroup = highwayGroup;
 
       // --- B. TUNNEL GROUP ---
       const tunnelGroup = new THREE.Group();
-      const tunnelConcreteParts = [];
-      const tunnelLightParts = [];
+      tunnelGroup.add(new THREE.Mesh(tunnelArchGeo, tunnelCeilingMat));
+      tunnelGroup.add(new THREE.Mesh(tunnelWallGeo, tunnelWallMat));
+      tunnelGroup.add(new THREE.Mesh(tunnelLightGeo, tunnelLightMat));
 
-      // Vaulted Ceiling Arch
-      const archRadius = half + 1.8;
-      const archGeo = new THREE.CylinderGeometry(archRadius, archRadius, spacing, 16, 1, true, 0, Math.PI);
-      archGeo.rotateX(Math.PI / 2);
-      archGeo.scale(1, 0.68, 1);
-      archGeo.translate(0, 0.35, 0);
-      tunnelGroup.add(new THREE.Mesh(archGeo, tunnelCeilingMat));
-
-      // Lower Wall Panels and Curbs
-      tunnelConcreteParts.push(placed(new THREE.BoxGeometry(0.35, 3.2, spacing), -half - 1.5, 1.6, 0));
-      tunnelConcreteParts.push(placed(new THREE.BoxGeometry(0.35, 3.2, spacing), half + 1.5, 1.6, 0));
-      tunnelConcreteParts.push(placed(new THREE.BoxGeometry(1.2, 0.45, spacing), -half - 0.7, 0.22, 0));
-      tunnelConcreteParts.push(placed(new THREE.BoxGeometry(1.2, 0.45, spacing), half + 0.7, 0.22, 0));
-      tunnelGroup.add(new THREE.Mesh(mergeGeometries(tunnelConcreteParts), tunnelWallMat));
-      tunnelConcreteParts.forEach((g) => g.dispose());
-
-      // Continuous ceiling light strips
-      tunnelLightParts.push(placed(new THREE.BoxGeometry(0.25, 0.08, spacing), -5.8, 6.2, 0));
-      tunnelLightParts.push(placed(new THREE.BoxGeometry(0.25, 0.08, spacing), 5.8, 6.2, 0));
-      tunnelGroup.add(new THREE.Mesh(mergeGeometries(tunnelLightParts), tunnelLightMat));
-      tunnelLightParts.forEach((g) => g.dispose());
-
-      // Jet fans on every 3rd segment
+      // Jet fans on every 3rd segment (reuses poleMat so they batch with streetlamp poles)
       if (i % 3 === 0) {
-        const jetParts = [];
-        jetParts.push(placed(new THREE.CylinderGeometry(0.42, 0.42, 3.4, 12), -3.6, 6.1, 0, Math.PI / 2, 0, 0));
-        jetParts.push(placed(new THREE.CylinderGeometry(0.42, 0.42, 3.4, 12), 3.6, 6.1, 0, Math.PI / 2, 0, 0));
-        tunnelGroup.add(new THREE.Mesh(mergeGeometries(jetParts), bridgeTrussMat));
-        jetParts.forEach((g) => g.dispose());
+        tunnelGroup.add(new THREE.Mesh(tunnelJetGeo, poleMat));
       }
 
       // Portal Group (Entrance / Exit portal frame and signboard)
       const portalGroup = new THREE.Group();
-      const portalFrameParts = [];
-      portalFrameParts.push(placed(new THREE.BoxGeometry(2.0, 9.4, 2.5), -half - 2.2, 4.7, 0));
-      portalFrameParts.push(placed(new THREE.BoxGeometry(2.0, 9.4, 2.5), half + 2.2, 4.7, 0));
-      portalFrameParts.push(placed(new THREE.BoxGeometry((half + 3.2) * 2, 2.4, 2.5), 0, 8.6, 0));
-      portalGroup.add(new THREE.Mesh(mergeGeometries(portalFrameParts), tunnelFrameMat));
-      portalFrameParts.forEach((g) => g.dispose());
-
-      const portalSign = new THREE.Mesh(
-        new THREE.BoxGeometry((half + 2.6) * 2, 2.0, 0.12),
-        tunnelPortalSignMat
-      );
+      portalGroup.add(new THREE.Mesh(tunnelPortalFrameGeo, tunnelFrameMat));
+      const portalSign = new THREE.Mesh(tunnelPortalSignGeo, tunnelPortalSignMat);
       portalSign.position.set(0, 8.6, -1.32);
       portalGroup.add(portalSign);
       portalGroup.visible = false;
@@ -1908,61 +2150,17 @@ export class HighwayWorld {
 
       // --- C. BRIDGE GROUP ---
       const bridgeGroup = new THREE.Group();
-      const railingParts = [];
-      const cableParts = [];
-
-      // Steel Truss Railings on Left & Right
-      [-1, 1].forEach((side) => {
-        const rx = side * (half + 0.85);
-        railingParts.push(placed(new THREE.BoxGeometry(0.16, 0.12, spacing), rx, 1.45, 0));
-        railingParts.push(placed(new THREE.BoxGeometry(0.16, 0.12, spacing), rx, 0.35, 0));
-        for (let k = -2; k <= 2; k++) {
-          railingParts.push(placed(new THREE.BoxGeometry(0.12, 1.3, 0.12), rx, 0.9, k * 4));
-        }
-      });
-      bridgeGroup.add(new THREE.Mesh(mergeGeometries(railingParts), bridgeTrussMat));
-      railingParts.forEach((g) => g.dispose());
-
-      // Main Cables & Suspenders
-      [-1, 1].forEach((side) => {
-        const cx = side * (half + 1.3);
-        cableParts.push(placed(new THREE.CylinderGeometry(0.12, 0.12, spacing, 8), cx, 12, 0, Math.PI / 2, 0, 0));
-        for (let k = -1.5; k <= 1.5; k++) {
-          cableParts.push(placed(new THREE.CylinderGeometry(0.02, 0.02, 11, 6), cx, 6.5, k * 5));
-        }
-      });
-      bridgeGroup.add(new THREE.Mesh(mergeGeometries(cableParts), bridgeCableMat));
-      cableParts.forEach((g) => g.dispose());
-
-      // Deep Water Plane beneath the bridge
-      const waterGeo = new THREE.PlaneGeometry(260, spacing);
-      waterGeo.rotateX(-Math.PI / 2);
-      waterGeo.translate(0, -4.5, 0);
-      bridgeGroup.add(new THREE.Mesh(waterGeo, bridgeWaterMat));
+      bridgeGroup.add(new THREE.Mesh(bridgeRailingGeo, poleMat));
+      bridgeGroup.add(new THREE.Mesh(bridgeCableGeo, bridgeCableMat));
+      bridgeGroup.add(new THREE.Mesh(bridgeWaterGeo, bridgeWaterMat));
 
       // Bridge Pylon (Suspension Tower) Group
       const pylonGroup = new THREE.Group();
-      const pylonParts = [];
-      pylonParts.push(placed(new THREE.BoxGeometry(1.8, 48, 2.6), -half - 3.2, 21, 0));
-      pylonParts.push(placed(new THREE.BoxGeometry(1.8, 48, 2.6), half + 3.2, 21, 0));
-      pylonParts.push(placed(new THREE.BoxGeometry((half + 4.2) * 2, 1.8, 2.6), 0, 9.2, 0));
-      pylonParts.push(placed(new THREE.BoxGeometry((half + 4.2) * 2, 1.4, 2.2), 0, 28, 0));
-      pylonParts.push(placed(new THREE.BoxGeometry((half + 4.2) * 2, 1.6, 2.4), 0, 44, 0));
-      pylonGroup.add(new THREE.Mesh(mergeGeometries(pylonParts), bridgePylonMat));
-      pylonParts.forEach((g) => g.dispose());
-
-      // Red LED Neon Strips on Tower Legs
-      const neonParts = [];
-      neonParts.push(placed(new THREE.BoxGeometry(0.18, 48, 0.18), -half - 4.15, 21, 0));
-      neonParts.push(placed(new THREE.BoxGeometry(0.18, 48, 0.18), half + 4.15, 21, 0));
-      pylonGroup.add(new THREE.Mesh(mergeGeometries(neonParts), bridgeNeonRedMat));
-      neonParts.forEach((g) => g.dispose());
-
-      // Bridge Gantry Sign
-      const bridgeSign = new THREE.Mesh(new THREE.BoxGeometry(13.5, 2.2, 0.14), bridgeSignMat);
+      pylonGroup.add(new THREE.Mesh(bridgePylonGeo, bridgePylonMat));
+      pylonGroup.add(new THREE.Mesh(bridgePylonNeonGeo, bridgeNeonRedMat));
+      const bridgeSign = new THREE.Mesh(bridgeSignGeo, bridgeSignMat);
       bridgeSign.position.set(0, 9.2, -1.4);
       pylonGroup.add(bridgeSign);
-
       pylonGroup.visible = false;
       bridgeGroup.add(pylonGroup);
 
@@ -1973,57 +2171,16 @@ export class HighwayWorld {
 
       // --- D. TRACK GROUP (Intercity İstanbul Park Grand Prix Circuit) ---
       const trackGroup = new THREE.Group();
-      const trackArmcoParts = [];
-      const trackMarshalParts = [];
-      const trackFenceParts = [];
-      const trackRunoffParts = [];
       const trackHillParts = [];
       const trackTreeParts = [];
 
       // 1. Wide FIA Green Astroturf + Turkish GP Red/White/Turquoise Painted Asphalt Run-Off Aprons
-      const runoffWidth = 6.2;
-      [-1, 1].forEach((side) => {
-        const rx = side * (half + 0.5 + runoffWidth * 0.5);
-        const rGeo = new THREE.PlaneGeometry(runoffWidth, spacing);
-        rGeo.rotateX(-Math.PI / 2);
-        if (side < 0) rGeo.rotateY(Math.PI);
-        rGeo.translate(rx, 0.012, 0);
-        trackRunoffParts.push(rGeo);
-      });
-      trackGroup.add(new THREE.Mesh(mergeGeometries(trackRunoffParts), trackRunoffMat));
-      trackRunoffParts.forEach((g) => g.dispose());
+      trackGroup.add(new THREE.Mesh(trackRunoffGeo, trackRunoffMat));
 
       // 2. Set-Back Steel Triple-Wave Armco Guardrails & Tall FIA Debris Catch Fencing
-      const barrierX = half + 6.7;
-      [-1, 1].forEach((side) => {
-        const bx = side * barrierX;
-        // Triple W-beam steel rails
-        trackArmcoParts.push(placed(new THREE.BoxGeometry(0.18, 0.28, spacing), bx, 0.32, 0));
-        trackArmcoParts.push(placed(new THREE.BoxGeometry(0.18, 0.28, spacing), bx, 0.68, 0));
-        trackArmcoParts.push(placed(new THREE.BoxGeometry(0.18, 0.28, spacing), bx, 1.04, 0));
-        // Orange Marshal Safety Posts at segment ends every 3rd segment
-        if (i % 3 === 0) {
-          trackMarshalParts.push(placed(new THREE.BoxGeometry(0.22, 1.15, 1.8), bx - side * 0.03, 0.6, -7.5));
-        }
-        // Tall FIA Catch Fence posts & overhanging top cantilevers
-        for (let k = -2; k <= 2; k++) {
-          const pz = k * 4.5;
-          trackArmcoParts.push(placed(new THREE.BoxGeometry(0.14, 4.2, 0.14), bx + side * 0.12, 2.1, pz));
-          trackArmcoParts.push(
-            placed(new THREE.BoxGeometry(0.95, 0.1, 0.1), bx - side * 0.28, 4.35, pz, 0, 0, side * 0.35)
-          );
-        }
-        // Semi-transparent FIA Wire Mesh Catch Fence Panel above Armco
-        trackFenceParts.push(placed(new THREE.PlaneGeometry(spacing, 3.0), bx + side * 0.05, 2.7, 0, 0, Math.PI / 2, 0));
-      });
-      trackGroup.add(new THREE.Mesh(mergeGeometries(trackArmcoParts), trackArmcoMat));
-      trackArmcoParts.forEach((g) => g.dispose());
-      if (trackMarshalParts.length > 0) {
-        trackGroup.add(new THREE.Mesh(mergeGeometries(trackMarshalParts), trackMarshalOrangeMat));
-        trackMarshalParts.forEach((g) => g.dispose());
-      }
-      trackGroup.add(new THREE.Mesh(mergeGeometries(trackFenceParts), trackCatchFenceMat));
-      trackFenceParts.forEach((g) => g.dispose());
+      trackGroup.add(new THREE.Mesh(trackArmcoGeo, trackArmcoMat));
+      if (i % 3 === 0) trackGroup.add(new THREE.Mesh(trackMarshalGeo, trackMarshalOrangeMat));
+      trackGroup.add(new THREE.Mesh(trackFenceGeo, trackCatchFenceMat));
 
       // 3. Natural Rolling Akfırat / Tepeören Anatolian Hills & Pine/Cypress Trees (Background Silhouette)
       [-1, 1].forEach((side) => {
@@ -2041,20 +2198,15 @@ export class HighwayWorld {
           trackTreeParts.push(placed(new THREE.ConeGeometry(1.45, th, 6), tx, th * 0.5, tz));
         }
       });
-      const hillsMesh = new THREE.Mesh(mergeGeometries(trackHillParts), trackHillMat);
+      const hillsMesh = new THREE.Mesh(mergeAndDispose(trackHillParts), trackHillMat);
       hillsMesh.layers.set(MIRROR_SKIP_LAYER);
       trackGroup.add(hillsMesh);
-      const treesMesh = new THREE.Mesh(mergeGeometries(trackTreeParts), trackTreeMat);
+      const treesMesh = new THREE.Mesh(mergeAndDispose(trackTreeParts), trackTreeMat);
       treesMesh.layers.set(MIRROR_SKIP_LAYER);
       trackGroup.add(treesMesh);
-      trackHillParts.forEach((g) => g.dispose());
-      trackTreeParts.forEach((g) => g.dispose());
 
       // 4. Checkered Start/Finish Line Mesh on the road plane
-      const trackFinishLine = new THREE.Mesh(
-        new THREE.PlaneGeometry(half * 2 + 1.2, 3.2),
-        trackFinishLineMat
-      );
+      const trackFinishLine = new THREE.Mesh(trackFinishLineGeo, trackFinishLineMat);
       trackFinishLine.rotation.x = -Math.PI / 2;
       trackFinishLine.position.set(0, 0.025, 0);
       trackFinishLine.visible = false;
@@ -2063,35 +2215,15 @@ export class HighwayWorld {
 
       // 5. Formula 1 Staggered Starting Grid Boxes on the Main Straight
       const gridGroup = new THREE.Group();
-      const gridParts = [];
-      [-3.2, 3.2].forEach((gx, gIdx) => {
-        const gz = gIdx === 0 ? -3.5 : 3.5;
-        // Front line + left/right bracket wings of F1 grid box
-        gridParts.push(placed(new THREE.PlaneGeometry(2.5, 0.18), gx, 0.02, gz - 2.1, -Math.PI / 2, 0, 0));
-        gridParts.push(placed(new THREE.PlaneGeometry(0.16, 1.8), gx - 1.17, 0.02, gz - 1.2, -Math.PI / 2, 0, 0));
-        gridParts.push(placed(new THREE.PlaneGeometry(0.16, 1.8), gx + 1.17, 0.02, gz - 1.2, -Math.PI / 2, 0, 0));
-      });
-      gridGroup.add(new THREE.Mesh(mergeGeometries(gridParts), trackGridLineMat));
-      gridParts.forEach((g) => g.dispose());
+      gridGroup.add(new THREE.Mesh(trackGridGeo, trackGridLineMat));
       gridGroup.visible = false;
       trackGroup.add(gridGroup);
       segGroup.trackGridBoxes = gridGroup;
 
       // 6. Start/Finish Overhead FIA Light Gantry Bridge
       const gantryGroup = new THREE.Group();
-      const gantryFrameParts = [];
-      const spanW = (half + 2.8) * 2;
-      gantryFrameParts.push(placed(new THREE.BoxGeometry(0.55, 9.8, 0.55), -half - 2.6, 4.9, 0));
-      gantryFrameParts.push(placed(new THREE.BoxGeometry(0.55, 9.8, 0.55), half + 2.6, 4.9, 0));
-      gantryFrameParts.push(placed(new THREE.BoxGeometry(spanW, 0.5, 0.5), 0, 9.4, 0));
-      gantryFrameParts.push(placed(new THREE.BoxGeometry(spanW, 0.35, 0.35), 0, 7.6, 0));
-      gantryGroup.add(new THREE.Mesh(mergeGeometries(gantryFrameParts), trackGantryFrameMat));
-      gantryFrameParts.forEach((g) => g.dispose());
-
-      const gantrySign = new THREE.Mesh(
-        new THREE.BoxGeometry(half * 2 + 2.4, 2.5, 0.18),
-        trackGantryMat
-      );
+      gantryGroup.add(new THREE.Mesh(trackGantryFrameGeo, trackGantryFrameMat));
+      const gantrySign = new THREE.Mesh(trackGantrySignGeo, trackGantryMat);
       gantrySign.position.set(0, 8.7, 0.28);
       gantryGroup.add(gantrySign);
       gantryGroup.visible = false;
@@ -2100,19 +2232,10 @@ export class HighwayWorld {
 
       // 7. Overhead Track Sponsor & VIP Pedestrian Bridge (Turn 1, Turn 8 Approach, Back Straight DRS)
       const ovBridgeGroup = new THREE.Group();
-      const ovFrameParts = [];
-      const ovSpan = (barrierX + 1.5) * 2;
-      ovFrameParts.push(placed(new THREE.BoxGeometry(1.4, 9.2, 2.2), -barrierX - 1.2, 4.6, 0));
-      ovFrameParts.push(placed(new THREE.BoxGeometry(1.4, 9.2, 2.2), barrierX + 1.2, 4.6, 0));
-      ovFrameParts.push(placed(new THREE.BoxGeometry(ovSpan, 0.8, 2.4), 0, 8.4, 0));
-      ovBridgeGroup.add(new THREE.Mesh(mergeGeometries(ovFrameParts), trackGantryFrameMat));
-      ovFrameParts.forEach((g) => g.dispose());
-
-      const ovBannerMesh = new THREE.Mesh(
-        new THREE.BoxGeometry(ovSpan - 1.2, 1.9, 0.16),
-        this.trackBridgeBannerMats[0]
-      );
+      ovBridgeGroup.add(new THREE.Mesh(trackOvBridgeFrameGeo, trackGantryFrameMat));
+      const ovBannerMesh = new THREE.Mesh(this.trackBridgeBannerGeos[0], trackBridgeBannerAtlasMat);
       ovBannerMesh.position.set(0, 8.6, 1.25);
+      ovBannerMesh.userData.batchGeometries = this.trackBridgeBannerGeos;
       ovBridgeGroup.add(ovBannerMesh);
       ovBridgeGroup.visible = false;
       trackGroup.add(ovBridgeGroup);
@@ -2121,155 +2244,48 @@ export class HighwayWorld {
 
       // 8. Right Side Pit Wall, F1 Team Garages & Paddock Club Building (Main Straight)
       const pitGroup = new THREE.Group();
-      const pitBodyParts = [];
-      const pitGlassParts = [];
-      const pitRoofParts = [];
-      const pitLightParts = [];
-      const pitTeamRedParts = [];
-      // Concrete Pit Wall + Engineer Timing Perch on trackside right
-      pitBodyParts.push(placed(new THREE.BoxGeometry(0.55, 1.35, spacing), half + 1.8, 0.68, 0));
-      pitGlassParts.push(placed(new THREE.BoxGeometry(1.1, 1.2, 3.8), half + 1.9, 1.95, 0));
-      // Two-story F1 Pit Building & Paddock Club (set back across pit lane at half + 11.5)
-      const pitX = half + 12.0;
-      pitBodyParts.push(placed(new THREE.BoxGeometry(9.0, 8.2, spacing - 0.3), pitX, 4.1, 0));
-      // Garage bay dividers & glowing interior lights
-      for (let gBay = -1; gBay <= 1; gBay += 2) {
-        pitLightParts.push(placed(new THREE.BoxGeometry(0.25, 2.8, 6.5), pitX - 4.45, 1.5, gBay * 4.8));
-      }
-      // Red/Turkish GP Team Fascia band above garage doors
-      pitTeamRedParts.push(placed(new THREE.BoxGeometry(0.35, 0.85, spacing - 0.2), pitX - 4.45, 3.55, 0));
-      // Upper floor Paddock Club panoramic blue glass facade
-      pitGlassParts.push(placed(new THREE.BoxGeometry(0.3, 2.6, spacing - 0.6), pitX - 4.42, 5.8, 0));
-      // Cantilevered white Paddock Club roof overhang
-      pitRoofParts.push(placed(new THREE.BoxGeometry(11.4, 0.45, spacing), pitX - 0.8, 8.35, 0));
-
-      pitGroup.add(new THREE.Mesh(mergeGeometries(pitBodyParts), trackPitGarageMat));
-      pitGroup.add(new THREE.Mesh(mergeGeometries(pitGlassParts), trackPitGlassMat));
-      pitGroup.add(new THREE.Mesh(mergeGeometries(pitRoofParts), trackGrandstandRoofMat));
-      pitGroup.add(new THREE.Mesh(mergeGeometries(pitLightParts), trackPitLightMat));
-      pitGroup.add(new THREE.Mesh(mergeGeometries(pitTeamRedParts), trackTireRedMat));
-      [...pitBodyParts, ...pitGlassParts, ...pitRoofParts, ...pitLightParts, ...pitTeamRedParts].forEach((g) =>
-        g.dispose()
-      );
+      pitGroup.add(new THREE.Mesh(trackPitBodyGeo, trackPitGarageMat));
+      pitGroup.add(new THREE.Mesh(trackPitGlassGeo, trackPitGlassMat));
+      pitGroup.add(new THREE.Mesh(trackPitRoofGeo, trackGrandstandRoofMat));
+      pitGroup.add(new THREE.Mesh(trackPitLightGeo, trackPitLightMat));
+      pitGroup.add(new THREE.Mesh(trackPitRedGeo, trackTireRedMat));
       pitGroup.visible = false;
       trackGroup.add(pitGroup);
       segGroup.trackPit = pitGroup;
 
       // 9. Iconic Intercity İstanbul Park Octagonal VIP & Race Control Tower (Main Straight Right)
       const towerGroup = new THREE.Group();
-      const towerStructParts = [];
-      const towerGlassParts = [];
-      const txTower = half + 18.5;
-      // Central core + flared observation crown at 26m height
-      towerStructParts.push(placed(new THREE.CylinderGeometry(2.6, 3.2, 24.0, 8), txTower, 12.0, 0));
-      towerGlassParts.push(placed(new THREE.CylinderGeometry(4.8, 3.0, 5.2, 8), txTower, 24.5, 0));
-      towerStructParts.push(placed(new THREE.CylinderGeometry(5.4, 4.9, 1.1, 8), txTower, 27.6, 0));
-      towerStructParts.push(placed(new THREE.CylinderGeometry(0.18, 0.18, 6.0, 6), txTower, 31.0, 0));
-      towerGroup.add(new THREE.Mesh(mergeGeometries(towerStructParts), trackGrandstandRoofMat));
-      towerGroup.add(new THREE.Mesh(mergeGeometries(towerGlassParts), trackPitGlassMat));
-      towerStructParts.forEach((g) => g.dispose());
-      towerGlassParts.forEach((g) => g.dispose());
+      towerGroup.add(new THREE.Mesh(trackTowerStructGeo, trackGrandstandRoofMat));
+      towerGroup.add(new THREE.Mesh(trackTowerGlassGeo, trackPitGlassMat));
       towerGroup.visible = false;
       trackGroup.add(towerGroup);
       segGroup.trackControlTower = towerGroup;
 
       // 10. Iconic İstanbul Park Wing-Roof Grandstand (Multi-color seats + Suspended Tent Wing Roof & Masts)
       const grandstandGroup = new THREE.Group();
-      const seatRedParts = [];
-      const seatWhiteParts = [];
-      const seatBlueParts = [];
-      const roofWingParts = [];
-      const mastParts = [];
-      const gsBaseX = -barrierX - 2.2;
-      for (let tier = 0; tier < 5; tier++) {
-        const tH = 0.8 + tier * 0.85;
-        const sGeo = placed(
-          new THREE.BoxGeometry(1.85, tH, spacing - 0.2),
-          gsBaseX - tier * 1.85,
-          tH * 0.5,
-          0
-        );
-        if ((tier + i) % 3 === 0) seatRedParts.push(sGeo);
-        else if ((tier + i) % 3 === 1) seatWhiteParts.push(sGeo);
-        else seatBlueParts.push(sGeo);
-      }
-      // Iconic white cantilevered wing roof & peaked tent ridge
-      roofWingParts.push(
-        placed(new THREE.BoxGeometry(11.8, 0.24, spacing - 0.1), gsBaseX - 3.6, 7.6, 0, 0, 0, -0.14)
-      );
-      roofWingParts.push(
-        placed(new THREE.ConeGeometry(4.2, 2.2, 4), gsBaseX - 3.6, 8.7, 0, 0, Math.PI / 4, 0)
-      );
-      // Tall angled steel suspension mast & rear columns behind the grandstand
-      mastParts.push(
-        placed(new THREE.CylinderGeometry(0.18, 0.28, 13.5, 8), gsBaseX - 8.8, 6.75, 0, 0, 0, -0.1)
-      );
-      mastParts.push(
-        placed(new THREE.CylinderGeometry(0.05, 0.05, 7.2, 6), gsBaseX - 5.2, 10.2, 0, 0, 0, 0.72)
-      );
-
-      if (seatRedParts.length) grandstandGroup.add(new THREE.Mesh(mergeGeometries(seatRedParts), trackGrandstandSeatRedMat));
-      if (seatWhiteParts.length) grandstandGroup.add(new THREE.Mesh(mergeGeometries(seatWhiteParts), trackGrandstandSeatWhiteMat));
-      if (seatBlueParts.length) grandstandGroup.add(new THREE.Mesh(mergeGeometries(seatBlueParts), trackGrandstandSeatBlueMat));
-      grandstandGroup.add(new THREE.Mesh(mergeGeometries(roofWingParts), trackGrandstandRoofMat));
-      grandstandGroup.add(new THREE.Mesh(mergeGeometries(mastParts), trackFloodlightPoleMat));
-      [...seatRedParts, ...seatWhiteParts, ...seatBlueParts, ...roofWingParts, ...mastParts].forEach((g) =>
-        g.dispose()
-      );
+      grandstandGroup.add(new THREE.Mesh(trackGrandstandSeatGeos[i % 3], trackGrandstandSeatMat));
+      grandstandGroup.add(new THREE.Mesh(trackGrandstandRoofGeo, trackGrandstandRoofMat));
+      grandstandGroup.add(new THREE.Mesh(trackGrandstandMastGeo, trackFloodlightPoleMat));
       grandstandGroup.visible = false;
       trackGroup.add(grandstandGroup);
       segGroup.trackGrandstand = grandstandGroup;
 
       // 11. Corner Outside Safety Zones: Gravel Trap + Red/White/Turquoise Tire Stacks + Corner Chevron Boards
-      const buildCornerOutsideSide = (side, chevronMat) => {
+      const buildCornerOutsideSide = (side, chevGeo) => {
         const cGroup = new THREE.Group();
-        const tRed = [];
-        const tWhite = [];
-        const tBlue = [];
-
-        // Sandy-beige FIA Gravel Trap bed in the run-off zone
-        const gravGeo = new THREE.PlaneGeometry(4.2, spacing);
-        gravGeo.rotateX(-Math.PI / 2);
-        gravGeo.translate(side * (half + 4.3), 0.022, 0);
-        cGroup.add(new THREE.Mesh(gravGeo, trackGravelMat));
-
-        // 3-row Tire Barrier Stack in front of the Armco barrier
-        const tireX = side * (barrierX - 0.55);
-        for (let row = 0; row < 3; row++) {
-          for (let col = -4; col <= 4; col++) {
-            const tGeo = placed(
-              new THREE.CylinderGeometry(0.42, 0.42, 0.36, 8),
-              tireX,
-              0.2 + row * 0.36,
-              col * 2.1,
-              0,
-              0,
-              Math.PI / 2
-            );
-            const mod = Math.abs(row + col + i) % 3;
-            if (mod === 0) tRed.push(tGeo);
-            else if (mod === 1) tWhite.push(tGeo);
-            else tBlue.push(tGeo);
-          }
-        }
-        if (tRed.length) cGroup.add(new THREE.Mesh(mergeGeometries(tRed), trackTireRedMat));
-        if (tWhite.length) cGroup.add(new THREE.Mesh(mergeGeometries(tWhite), trackTireWhiteMat));
-        if (tBlue.length) cGroup.add(new THREE.Mesh(mergeGeometries(tBlue), trackTireBlueMat));
-        [...tRed, ...tWhite, ...tBlue].forEach((g) => g.dispose());
-
-        // High-visibility Corner Direction Chevron Board mounted above Tire Barrier
-        const chevBoard = new THREE.Mesh(new THREE.BoxGeometry(3.4, 1.15, 0.1), chevronMat);
+        cGroup.add(new THREE.Mesh(trackGravelGeos[side], trackGravelMat));
+        cGroup.add(new THREE.Mesh(trackTireGeos[side][i % 3], trackTireMat));
+        const chevBoard = new THREE.Mesh(chevGeo, trackChevronMat);
         chevBoard.position.set(side * (barrierX - 0.25), 1.85, 0);
         chevBoard.rotation.y = -side * 0.28;
         cGroup.add(chevBoard);
-
         cGroup.visible = false;
         return cGroup;
       };
 
       // Left corners throw cars to the RIGHT (+1) outside; Right corners throw cars to the LEFT (-1) outside
-      const cornerOutsideRight = buildCornerOutsideSide(1, trackChevronLeftMat);
-      const cornerOutsideLeft = buildCornerOutsideSide(-1, trackChevronRightMat);
+      const cornerOutsideRight = buildCornerOutsideSide(1, trackChevronLeftGeo);
+      const cornerOutsideLeft = buildCornerOutsideSide(-1, trackChevronRightGeo);
       trackGroup.add(cornerOutsideRight);
       trackGroup.add(cornerOutsideLeft);
       segGroup.trackCornerRight = cornerOutsideRight;
@@ -2277,53 +2293,29 @@ export class HighwayWorld {
 
       // 12. Stadium Floodlight Tower & Turkish / Racing Flagpoles
       const floodlightGroup = new THREE.Group();
-      const lightPoleParts = [];
-      const lightLampParts = [];
-      const flSide = i % 2 === 0 ? -1 : 1;
-      const flX = flSide * (barrierX + 1.6);
-      lightPoleParts.push(placed(new THREE.CylinderGeometry(0.22, 0.36, 17.0, 8), flX, 8.5, 0));
-      lightPoleParts.push(placed(new THREE.BoxGeometry(3.4, 0.22, 0.8), flX, 16.7, 0));
-      for (let k = -1; k <= 1; k++) {
-        lightLampParts.push(
-          placed(new THREE.BoxGeometry(0.85, 0.52, 0.4), flX + k * 1.05, 16.9, 0.3, 0.25, 0, 0)
-        );
-      }
-      floodlightGroup.add(new THREE.Mesh(mergeGeometries(lightPoleParts), trackFloodlightPoleMat));
-      floodlightGroup.add(new THREE.Mesh(mergeGeometries(lightLampParts), trackFloodlightGlowMat));
-      lightPoleParts.forEach((g) => g.dispose());
-      lightLampParts.forEach((g) => g.dispose());
+      const flIdx = i % 2;
+      floodlightGroup.add(new THREE.Mesh(trackFloodlightPoleGeos[flIdx], trackFloodlightPoleMat));
+      floodlightGroup.add(new THREE.Mesh(trackFloodlightLampGeos[flIdx], trackFloodlightGlowMat));
       floodlightGroup.visible = false;
       trackGroup.add(floodlightGroup);
       segGroup.trackFloodlight = floodlightGroup;
 
       // Trackside Flagpoles & FIA Digital LED Flag Panel (every 2nd segment)
       if (i % 2 === 0) {
-        const flagSide = i % 4 === 0 ? 1 : -1;
-        const fx = flagSide * (barrierX + 0.9);
-        const poleMesh = new THREE.Mesh(
-          placed(new THREE.CylinderGeometry(0.06, 0.08, 7.5, 6), fx, 3.75, -5),
-          trackFloodlightPoleMat
-        );
-        const flagCloth = new THREE.Mesh(
-          placed(new THREE.PlaneGeometry(1.9, 1.15), fx - flagSide * 0.95, 6.8, -5, 0, 0.2, 0),
-          trackTurkishFlagMat
-        );
-        trackGroup.add(poleMesh);
-        trackGroup.add(flagCloth);
+        const flagIdx = i % 4 === 0 ? 0 : 1;
+        trackGroup.add(new THREE.Mesh(trackFlagPoleGeos[flagIdx], trackFloodlightPoleMat));
+        trackGroup.add(new THREE.Mesh(trackFlagClothGeos[flagIdx], trackTurkishFlagMat));
       }
       if (i % 4 === 1) {
-        const ledPanel = new THREE.Mesh(
-          placed(new THREE.BoxGeometry(1.1, 0.85, 0.12), barrierX - 0.2, 2.2, 4),
-          trackLedFlagMat
-        );
-        trackGroup.add(ledPanel);
+        trackGroup.add(new THREE.Mesh(trackLedPanelGeo, trackLedFlagMat));
       }
 
       // 13. Sequential Brake Marker Boards (150m, 100m, 50m - dynamically placed on Left or Right verge)
       const brakeBoardGroup = new THREE.Group();
-      const bMesh = new THREE.Mesh(new THREE.BoxGeometry(1.35, 1.35, 0.08), trackBrake150Mat);
+      const bMesh = new THREE.Mesh(this.trackBrakeGeos[150], trackBrakeAtlasMat);
       bMesh.position.set(0, 1.45, 0);
-      const bPole = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 1.45, 6), trackArmcoMat);
+      bMesh.userData.batchGeometries = Object.values(this.trackBrakeGeos);
+      const bPole = new THREE.Mesh(trackBrakePoleGeo, trackArmcoMat);
       bPole.position.set(0, 0.72, 0);
       brakeBoardGroup.add(bMesh);
       brakeBoardGroup.add(bPole);
@@ -2615,8 +2607,7 @@ export class HighwayWorld {
       seg.rotation.y = this.getCurveYawAtZ(seg.position.z);
       seg.rotation.x = isTrack ? this.getElevationPitchAtZ(seg.position.z) : 0;
 
-      if (seg.leftRef) seg.leftRef.visible = !isTrack;
-      if (seg.rightRef) seg.rightRef.visible = !isTrack;
+      if (seg.reflectors) seg.reflectors.visible = !isTrack;
 
       // Zone visibility per segment
       const trackS = this.worldDistM - seg.position.z;
@@ -2664,8 +2655,8 @@ export class HighwayWorld {
             else if (u >= 1815 && u < 1838) bridgeIdx = 1;
             else if (u >= 3640 && u < 3663) bridgeIdx = 2;
             seg.trackOverheadBridge.visible = bridgeIdx >= 0;
-            if (bridgeIdx >= 0 && seg.trackBridgeBanner && this.trackBridgeBannerMats) {
-              seg.trackBridgeBanner.material = this.trackBridgeBannerMats[bridgeIdx];
+            if (bridgeIdx >= 0 && seg.trackBridgeBanner && this.trackBridgeBannerGeos) {
+              seg.trackBridgeBanner.geometry = this.trackBridgeBannerGeos[bridgeIdx];
             }
           }
 
@@ -2689,9 +2680,9 @@ export class HighwayWorld {
               }
             }
             seg.trackBrakeBoards.visible = bMeters > 0;
-            if (bMeters > 0 && seg.trackBrakeMesh && this.trackBrakeMats) {
+            if (bMeters > 0 && seg.trackBrakeMesh && this.trackBrakeGeos) {
               seg.trackBrakeBoards.position.x = bSide * (half + 2.2);
-              seg.trackBrakeMesh.material = this.trackBrakeMats[bMeters];
+              seg.trackBrakeMesh.geometry = this.trackBrakeGeos[bMeters];
             }
           }
 
