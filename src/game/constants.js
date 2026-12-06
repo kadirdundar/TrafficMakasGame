@@ -135,14 +135,6 @@ export const REPAIR_KM = 2;
 export const HEAD_TURN_PER_CURVATURE = 9;
 export const HEAD_TURN_MAX = 0.12;
 
-// Speed lines fade in from SPEED_LINES_FROM km/h and are at full strength SPEED_LINES_SPAN later
-export const SPEED_LINES_FROM = 180;
-export const SPEED_LINES_SPAN = 90;
-// Speed vignette: the corners of the screen darken from SPEED_VIGNETTE_FROM km/h, up to full
-// strength SPEED_VIGNETTE_SPAN later
-export const SPEED_VIGNETTE_FROM = 120;
-export const SPEED_VIGNETTE_SPAN = 140;
-export const SPEED_VIGNETTE_MAX = 0.6; // opacity of the dark corners at full strength
 // Drift points (track only, updateDriftScore): a slide between these two angles (rad) between
 // where the car points and where it goes runs up points; past the second it has spun
 export const DRIFT_SPIN_ANGLE = 1.2;

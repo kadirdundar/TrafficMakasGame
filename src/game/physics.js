@@ -545,8 +545,6 @@ export function updatePhysics(g, dt) {
   const accelFovKick = g.accelFeel * 5;
   g.camera.fov = THREE.MathUtils.lerp(g.camera.fov, preset.baseFov + speedFovBoost + accelFovKick, dt * 6);
   g.camera.updateProjectionMatrix();
-  g.hud.updateSpeedLines();
-  g.hud.updateSpeedVignette();
 
   // 7. Continuous High-Speed Scoring, Odometer & Combo Decay
   const frameDistanceKm = (speedMs * dt) / 1000;

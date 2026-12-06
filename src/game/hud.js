@@ -1,14 +1,8 @@
-import * as THREE from 'three';
 import { MATCH_TARGET_POINTS, SLOT_STYLES } from '../multiplayer.js';
 import { MATCH_WIN_COINS } from '../progression/config.js';
 import {
   MAX_HITS,
   REPAIR_KM,
-  SPEED_LINES_FROM,
-  SPEED_LINES_SPAN,
-  SPEED_VIGNETTE_FROM,
-  SPEED_VIGNETTE_MAX,
-  SPEED_VIGNETTE_SPAN,
   formatPlayTime,
 } from './constants.js';
 
@@ -19,8 +13,6 @@ export class HudController {
     this.hudCache = {};
     this.mpRows = new Map();
     this.fpsMeter = null;
-    this.speedLinesLevel = -1;
-    this.speedVignetteLevel = -1;
     this.driftMeterShown = false;
     this.damageHudKey = '';
   }
@@ -211,32 +203,6 @@ export class HudController {
       feed.lastElementChild.remove();
     }
     scheduleExit(item);
-  }
-
-  // Streaks at the screen edges above SPEED_LINES_FROM; the CSS animates them, this only sets
-  // their strength (in 5 % steps, so the style is written a few times per speed change)
-  updateSpeedLines() {
-    const g = this.game;
-    const t = THREE.MathUtils.clamp((g.speedKmh - SPEED_LINES_FROM) / SPEED_LINES_SPAN, 0, 1);
-    const level = Math.round(t * 20) / 20;
-    if (level === this.speedLinesLevel) return;
-    this.speedLinesLevel = level;
-    const el = document.getElementById('speed-lines');
-    if (!el) return;
-    el.style.opacity = String(level * 0.6);
-    el.classList.toggle('on', level > 0);
-  }
-
-  // How dark the corners of the screen are for the current speed: a CSS layer, written in 5 %
-  // steps like the speed lines
-  updateSpeedVignette() {
-    const g = this.game;
-    const t = THREE.MathUtils.clamp((g.speedKmh - SPEED_VIGNETTE_FROM) / SPEED_VIGNETTE_SPAN, 0, 1);
-    const level = g.reducedMotion ? 0 : Math.round(t * t * (3 - 2 * t) * 20) / 20;
-    if (level === this.speedVignetteLevel) return;
-    this.speedVignetteLevel = level;
-    const el = document.getElementById('speed-vignette');
-    if (el) el.style.opacity = String(level * SPEED_VIGNETTE_MAX);
   }
 
   // The points of the drift in progress, on screen while it lasts

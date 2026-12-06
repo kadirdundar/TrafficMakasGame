@@ -1876,8 +1876,6 @@ export class CarCockpit {
 
     ctx.save();
     ctx.strokeStyle = accent;
-    ctx.shadowColor = accent;
-    ctx.shadowBlur = 10 + this.makasFlashIntensity * 14;
     ctx.globalAlpha = alpha;
     ctx.lineWidth = 2.5 + this.makasFlashIntensity * 2;
     ctx.lineCap = 'round';
