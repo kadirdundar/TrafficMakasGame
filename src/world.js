@@ -1,9 +1,11 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { createLampPoolTexture, fadeInFog, roadQuads } from './roadLight.js';
 
 // Objects on this layer are drawn by the main camera but skipped by the rear-view mirror
 export const MIRROR_SKIP_LAYER = 1;
+
+// Emissive strength of the road at preset.lampPool = 1 (the street lamps' even glow on the asphalt)
+const LAMP_GLOW = 1.0;
 
 export const WEATHER_PRESETS = {
   night: {
@@ -24,7 +26,7 @@ export const WEATHER_PRESETS = {
     roadRoughness: 0.42,
     roadMetalness: 0.2,
     streetlightsOn: true,
-    lampPool: 0.45, // how bright the pools under the street lamps are (0: none)
+    lampPool: 0.45, // how bright the street lamps light the road (0: none, see LAMP_GLOW)
     rain: false,
   },
   rain: {
@@ -42,7 +44,7 @@ export const WEATHER_PRESETS = {
     roadRoughness: 0.18, // Wet shiny asphalt
     roadMetalness: 0.48,
     streetlightsOn: true,
-    // A wet road scatters less of the lamps' light back up: its pools are fainter
+    // A wet road scatters less of the lamps' light back up
     lampPool: 0.3,
     rain: true,
   },
@@ -894,7 +896,6 @@ export class HighwayWorld {
     this.sceneryItems = [];
     this.lampFixtures = [];
     this._sceneryDisposables = new Set();
-    this.lampPoolMat = null;
 
     // Player headlights & high beam (Selektör): light pools on the road, see below
     this.headlightGroup = new THREE.Group();
@@ -1397,8 +1398,14 @@ export class HighwayWorld {
     roadGeo.translate(0, 0, -140);
     this.roadCurvable = this.registerCurvableGeometry(roadGeo);
 
+    // The street lamps' light on the asphalt is one even glow over the whole road (emissive,
+    // following the asphalt texture), not a pool under each lamp: separate pools flashed past
+    // three times a second at speed. How bright it is follows the weather (preset.lampPool).
     this.roadMat = new THREE.MeshStandardMaterial({
       map: this.roadTexture,
+      emissiveMap: this.roadTexture,
+      emissive: 0xffc98c,
+      emissiveIntensity: 0,
       roughness: 0.38,
       metalness: 0.25,
     });
@@ -1530,27 +1537,6 @@ export class HighwayWorld {
       color: 0xffd27d,
     }));
     this.lampFixtures.push(lampGlowMat);
-
-    // The light the lamps throw on the road: a warm pool under each lamp head, brighter towards
-    // the lanes than over the verge. One shared quad pair, drawn for every segment in one batch;
-    // how bright it is follows the weather (preset.lampPool, see applyWeather).
-    const lampPoolTex = keep(createLampPoolTexture());
-    this.lampPoolMat = keep(fadeInFog(
-      new THREE.MeshBasicMaterial({
-        map: lampPoolTex,
-        color: 0xffc98c,
-        transparent: true,
-        opacity: 0,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-        polygonOffset: true,
-        polygonOffsetFactor: -1,
-        polygonOffsetUnits: -1,
-      })
-    ));
-    const poolW = Math.min(11, half * 1.3);
-    const lampPoolGeo = keep(roadQuads({ xs: [-half * 0.6, half * 0.6], width: poolW, y: 0.025 }));
-    lampPoolGeo.translate(0, 0, -0.5).scale(1, 1, 15); // 15 m long, centred under the lamps
 
     const reflectorMat = keep(new THREE.MeshBasicMaterial({ vertexColors: true }));
 
@@ -2073,10 +2059,6 @@ export class HighwayWorld {
       buildings.layers.set(MIRROR_SKIP_LAYER);
       highwayGroup.add(buildings);
 
-      // Light of the two lamps on the road
-      const lampPool = new THREE.Mesh(lampPoolGeo, this.lampPoolMat);
-      lampPool.userData.mirrorKeep = true; // light on the road: part of the road in the mirror
-      highwayGroup.add(lampPool);
 
       // Overhead Highway Gantry Sign every 6 segments
       if (i % 6 === 2 && !twoWay) {
@@ -2343,10 +2325,7 @@ export class HighwayWorld {
       mat.color.setHex(preset.streetlightsOn ? 0xffdf99 : 0x64748b);
     });
 
-    if (this.lampPoolMat) {
-      this.lampPoolMat.opacity = preset.lampPool ?? 0;
-      this.lampPoolMat.visible = this.lampPoolMat.opacity > 0;
-    }
+    if (this.roadMat) this.roadMat.emissiveIntensity = (preset.lampPool ?? 0) * LAMP_GLOW;
 
     // Adjust player low-beams based on day/night
     // Daylight drowns the pool of the headlamps; at dusk, at night and in the rain it shows
@@ -2391,10 +2370,7 @@ export class HighwayWorld {
       this.roadMat.roughness = lerp(a.roadRoughness, b.roadRoughness, t);
       this.roadMat.metalness = lerp(a.roadMetalness, b.roadMetalness, t);
     }
-    if (this.lampPoolMat) {
-      this.lampPoolMat.opacity = lerp(a.lampPool ?? 0, b.lampPool ?? 0, t);
-      this.lampPoolMat.visible = this.lampPoolMat.opacity > 0.005;
-    }
+    if (this.roadMat) this.roadMat.emissiveIntensity = lerp(a.lampPool ?? 0, b.lampPool ?? 0, t) * LAMP_GLOW;
     const beam = (p) => (p.streetlightsOn ? 0.6 : 0.06);
     this.headlightPoolStrength = lerp(beam(a), beam(b), t);
 

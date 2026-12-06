@@ -62,9 +62,8 @@ export class TrafficManager {
     this.scene = scene;
     this.modelsAfter = modelsAfter;
     this.vehicles = [];
-    this.densityMode = 'normal'; // 'normal' | 'heavy' | 'extreme'
-    this.maxVehicles = 18;
     this.roadMode = 'highway'; // 'highway' | 'twoway'
+    this.setDensity('normal'); // 'normal' | 'heavy' | 'extreme' (sets maxVehicles)
     this.isRemoteControlled = false;
     // Lanes shut by road works or a broken-down car (src/roadClosures.js, set by the game)
     this.closures = null;
