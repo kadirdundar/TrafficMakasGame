@@ -99,6 +99,28 @@ export const ROAD_HALF_WIDTH = 8.4;
 export const ROAD_MODES = ['highway', 'twoway', 'track'];
 export const ROAD_HALF_WIDTHS = { highway: ROAD_HALF_WIDTH, twoway: 4.6, track: 9.2 };
 
+// Painted lines of each layout, drawn as thin strips over the asphalt (buildLaneMarkings): x of
+// the line's centre and its width in metres. Dashes are DASHES (texture rows, the same 1024-row
+// tile as the asphalt, 20 m long). The track paints its lines into its own texture.
+const LANE_LINES = {
+  highway: {
+    solid: [
+      { x: -8.032, w: 0.25, hex: 0xeab308 }, // fast-lane edge, yellow
+      { x: 8.032, w: 0.25, hex: 0xe2e8f0 }, // hard shoulder edge
+    ],
+    dashed: [-3.953, 0, 3.953].map((x) => ({ x, w: 0.22, hex: 0xf8fafc })),
+    dashes: [[80, 390], [590, 900]],
+  },
+  twoway: {
+    solid: [
+      { x: -3.675, w: 0.15, hex: 0xe2e8f0 },
+      { x: 3.675, w: 0.15, hex: 0xe2e8f0 },
+    ],
+    dashed: [{ x: 0, w: 0.14, hex: 0xf8fafc }], // centre line: overtaking allowed
+    dashes: [[60, 390], [572, 902]],
+  },
+};
+
 export const ZONE_CYCLE_LENGTH = 15000;
 
 // Intercity İstanbul Park Grand Prix Circuit: 4800m Full 14-Turn Counter-Clockwise Layout
@@ -1330,44 +1352,21 @@ export class HighwayWorld {
       // Plane is 2 * 4.6 + 1.6 = 10.8 m wide: px per metre
       const half = ROAD_HALF_WIDTHS.twoway + 0.8;
       const px = (x) => ((x + half) / (half * 2)) * 1024;
-      const pw = 1024 / (half * 2);
       // Gravel shoulder strips beyond the asphalt edge
       ctx.fillStyle = '#3b3a36';
       ctx.fillRect(0, 0, px(-ROAD_HALF_WIDTHS.twoway), 1024);
       ctx.fillRect(px(ROAD_HALF_WIDTHS.twoway), 0, 1024, 1024);
-      // Solid white edge lines just outside both lanes
-      ctx.fillStyle = '#e2e8f0';
-      ctx.fillRect(px(-3.75), 0, 0.15 * pw, 1024);
-      ctx.fillRect(px(3.6), 0, 0.15 * pw, 1024);
-      // Dashed white centre line: overtaking allowed
-      ctx.fillStyle = '#f8fafc';
-      ctx.fillRect(px(-0.07), 60, 0.14 * pw, 330);
-      ctx.fillRect(px(-0.07), 572, 0.14 * pw, 330);
+      // Edge and centre lines: LANE_LINES.twoway, drawn as strips (buildLaneMarkings)
       return;
     }
 
-    // Left & Right Emergency Shoulder Solid Yellow/White Lines
-    ctx.fillStyle = '#eab308';
-    ctx.fillRect(58, 0, 14, 1024); // Left fast-lane edge yellow line
-    ctx.fillStyle = '#e2e8f0';
-    ctx.fillRect(1024 - 72, 0, 14, 1024); // Right shoulder solid white line
+    // Edge lines and lane dividers: LANE_LINES.highway, drawn as strips (buildLaneMarkings)
 
     // Red/White Curb Rumble Strips at extreme edges
     for (let y = 0; y < 1024; y += 64) {
       ctx.fillStyle = (y / 64) % 2 === 0 ? '#dc2626' : '#f1f5f9';
       ctx.fillRect(12, y, 26, 64);
       ctx.fillRect(1024 - 38, y, 26, 64);
-    }
-
-    // 3 Dashed White Lane Dividers (separating the 4 highway lanes)
-    ctx.fillStyle = '#f8fafc';
-    const roadInnerStart = 72;
-    const roadInnerWidth = 1024 - 144;
-    for (let lane = 1; lane <= 3; lane++) {
-      const lx = roadInnerStart + (roadInnerWidth / 4) * lane - 6;
-      // Draw 2 dashes per texture tile
-      ctx.fillRect(lx, 80, 12, 310);
-      ctx.fillRect(lx, 590, 12, 310);
     }
   }
 
@@ -1381,9 +1380,98 @@ export class HighwayWorld {
     texture.wrapS = THREE.RepeatWrapping;
     texture.wrapT = THREE.RepeatWrapping;
     texture.repeat.set(1, 22);
-    texture.anisotropy = 8;
+    texture.anisotropy = 16; // the most phones offer: the asphalt stays sharper far ahead
     texture.colorSpace = THREE.SRGBColorSpace;
     return texture;
+  }
+
+  // The painted lines are strips of their own over the asphalt instead of pixels in its texture.
+  // In the texture a 20 cm line is a dozen pixels across a 1024-pixel road, and far away the GPU
+  // reads the texture's shrunken copies (mipmaps), where the line is averaged with the asphalt
+  // into grey: the lane lines faded out into a blur ~150 m ahead. A strip keeps its edges as
+  // geometry, so the line stays white to the horizon; only its dashes run together far away.
+  buildLaneMarkings(roadLength, zSegments) {
+    this.laneLineLength = roadLength;
+    this.laneLineSegments = zSegments;
+    const canvas = document.createElement('canvas');
+    canvas.width = 4; // the dash pattern only runs along the road
+    canvas.height = 1024;
+    this.dashTexture = new THREE.CanvasTexture(canvas);
+    this.dashTexture.wrapS = THREE.ClampToEdgeWrapping;
+    this.dashTexture.wrapT = THREE.RepeatWrapping;
+    this.dashTexture.repeat.set(1, 22); // as the asphalt: one tile every 20 m
+    this.dashTexture.anisotropy = 16;
+    this.dashTexture.colorSpace = THREE.SRGBColorSpace;
+    const lineMaterial = (map) =>
+      new THREE.MeshStandardMaterial({
+        vertexColors: true,
+        map,
+        emissiveMap: map,
+        emissive: 0xffc98c, // lit by the street lamps like the asphalt (setLampGlow)
+        emissiveIntensity: 0,
+        roughness: 0.5,
+        metalness: 0,
+        transparent: Boolean(map),
+        depthWrite: !map,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+        polygonOffsetUnits: -1,
+      });
+    this.laneLineMats = [lineMaterial(null), lineMaterial(this.dashTexture)];
+    this.laneLineMeshes = this.laneLineMats.map((mat) => {
+      const mesh = new THREE.Mesh(new THREE.BufferGeometry(), mat);
+      mesh.frustumCulled = false; // bent every frame like the road
+      this.scene.add(mesh);
+      return mesh;
+    });
+    this.laneLineCurvables = [];
+    this.setLaneMarkings(this.roadMode);
+  }
+
+  // Strips and dash pattern of a layout (none on the track: its lines are in its texture)
+  setLaneMarkings(mode) {
+    if (!this.laneLineMeshes) return;
+    const layout = LANE_LINES[mode];
+    this.curvableGeometries = this.curvableGeometries.filter((item) => !this.laneLineCurvables.includes(item));
+    this.laneLineCurvables = [];
+    const [solidMesh, dashedMesh] = this.laneLineMeshes;
+    solidMesh.visible = dashedMesh.visible = Boolean(layout);
+    if (!layout) return;
+
+    const ctx = this.dashTexture.image.getContext('2d');
+    ctx.clearRect(0, 0, 4, 1024);
+    ctx.fillStyle = '#ffffff';
+    for (const [y0, y1] of layout.dashes) ctx.fillRect(0, y0, 4, y1 - y0);
+    this.dashTexture.needsUpdate = true;
+
+    const color = new THREE.Color();
+    const strips = (lines) => {
+      const parts = lines.map(({ x, w, hex }) => {
+        const geo = new THREE.PlaneGeometry(w, this.laneLineLength, 1, this.laneLineSegments);
+        geo.rotateX(-Math.PI / 2);
+        geo.translate(x, 0.01, -140); // as the road plane, so the dashes' v matches the asphalt's
+        color.setHex(hex);
+        const colors = new Float32Array(geo.attributes.position.count * 3);
+        for (let i = 0; i < colors.length; i += 3) color.toArray(colors, i);
+        geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+        return geo;
+      });
+      const merged = mergeGeometries(parts);
+      parts.forEach((g) => g.dispose());
+      return merged;
+    };
+    [layout.solid, layout.dashed].forEach((lines, i) => {
+      const mesh = this.laneLineMeshes[i];
+      mesh.geometry.dispose();
+      mesh.geometry = strips(lines);
+      this.laneLineCurvables.push(this.registerCurvableGeometry(mesh.geometry));
+    });
+  }
+
+  // How brightly the street lamps light the road surface and its painted lines
+  setLampGlow(intensity) {
+    if (this.roadMat) this.roadMat.emissiveIntensity = intensity;
+    this.laneLineMats?.forEach((mat) => (mat.emissiveIntensity = intensity));
   }
 
   buildRoad() {
@@ -1412,6 +1500,7 @@ export class HighwayWorld {
 
     const roadMesh = new THREE.Mesh(roadGeo, this.roadMat);
     this.scene.add(roadMesh);
+    this.buildLaneMarkings(roadLength, zSegments);
 
     // Outer Ground Plane (Dark terrain alongside highway, lush turf in track mode)
     const groundGeo = new THREE.PlaneGeometry(360, roadLength, 1, 55);
@@ -1481,6 +1570,7 @@ export class HighwayWorld {
 
     this.drawRoadMarkings(this.roadTexture.image.getContext('2d'), mode);
     this.roadTexture.needsUpdate = true;
+    this.setLaneMarkings(mode);
 
     const widthScale = (this.roadHalfWidth + 0.8) / (ROAD_HALF_WIDTH + 0.8);
     const road = this.roadCurvable;
@@ -2325,7 +2415,7 @@ export class HighwayWorld {
       mat.color.setHex(preset.streetlightsOn ? 0xffdf99 : 0x64748b);
     });
 
-    if (this.roadMat) this.roadMat.emissiveIntensity = (preset.lampPool ?? 0) * LAMP_GLOW;
+    this.setLampGlow((preset.lampPool ?? 0) * LAMP_GLOW);
 
     // Adjust player low-beams based on day/night
     // Daylight drowns the pool of the headlamps; at dusk, at night and in the rain it shows
@@ -2370,7 +2460,7 @@ export class HighwayWorld {
       this.roadMat.roughness = lerp(a.roadRoughness, b.roadRoughness, t);
       this.roadMat.metalness = lerp(a.roadMetalness, b.roadMetalness, t);
     }
-    if (this.roadMat) this.roadMat.emissiveIntensity = lerp(a.lampPool ?? 0, b.lampPool ?? 0, t) * LAMP_GLOW;
+    this.setLampGlow(lerp(a.lampPool ?? 0, b.lampPool ?? 0, t) * LAMP_GLOW);
     const beam = (p) => (p.streetlightsOn ? 0.6 : 0.06);
     this.headlightPoolStrength = lerp(beam(a), beam(b), t);
 
@@ -2442,6 +2532,7 @@ export class HighwayWorld {
     if (this.roadTexture) {
       this.roadTexture.offset.y = this.scrollOffset;
     }
+    if (this.dashTexture) this.dashTexture.offset.y = this.scrollOffset;
 
     // Deform subdivided road, ground, and concrete Jersey barriers along the 3D curve & track elevation
     const isTrack = this.roadMode === 'track';
