@@ -4,7 +4,7 @@ import { CarCockpit, AMBIENT_COLORS } from './cockpit.js';
 import { CarShadows } from './carShadows.js';
 import { DrawBatcher } from './drawBatcher.js';
 import { LUXURY_SPEC } from './vehicleModels.js';
-import { HighwayWorld, MIRROR_SKIP_LAYER, ROAD_MODES, TRACK_LAP_LENGTH, WEATHER_PRESETS } from './world.js';
+import { HighwayWorld, MIRROR_SKIP_LAYER, ROAD_MODES } from './world.js';
 import { TrafficManager } from './traffic.js';
 import { RoadClosures } from './roadClosures.js';
 import { DayCycle } from './dayCycle.js';
@@ -214,7 +214,10 @@ class OtobanMakasGame {
     this.drawBatcher.watch(() => this.traffic.vehicles.map((car) => car.mesh));
     this.drawBatcher.watch(() => this.world.sceneryItems);
     if (new URLSearchParams(location.search).has('nobatch')) this.drawBatcher.setEnabled(false);
-    this.traffic.onModelsReady = () => this.drawBatcher.refresh(); // the cars were swapped for the real models
+    this.traffic.onModelsReady = () => {
+      this.drawBatcher.refresh(); // the cars were swapped for the real models
+      this.warmCoveredRoad();
+    };
     // The mirror pass draws the traffic from the cars' light copies; the main view then gets the
     // full ones back (the batches follow the swap without waiting for the next frame)
     this.mirrorDetail = (on) => {
@@ -271,7 +274,12 @@ class OtobanMakasGame {
       document.getElementById('garage-loader')?.classList.add('failed');
     }
     this.syncedPaintSlot = null;
-    this.lastCoveredRender = 0;
+    // The road under the menu or the pause card is drawn only when this asks for it (see animate)
+    this.coveredRenderDue = false;
+    // Once the turntable car is up, and again when the traffic models have arrived, the road
+    // behind the menu is drawn once: its shaders compiled and its textures uploaded there, so
+    // the first frame of a drive does not stall on them
+    this.garageFirst.then(() => this.warmCoveredRoad());
 
     // Add camera to cockpit group so it moves laterally with the car
     this.cockpit.group.add(this.camera);
@@ -475,6 +483,7 @@ class OtobanMakasGame {
   // fails) the photo cockpit stays on screen as a fallback so the game remains playable.
   async loadCockpit3D(attempt = 1) {
     const applied = await this.cockpit.setMode('3d', this.cabinEyeAnchor(), this.selectedCar);
+    if (applied === '3d') this.warmCoveredRoad(); // the cabin's textures and shaders too
     if (applied !== '3d' && attempt < 3) {
       setTimeout(() => this.loadCockpit3D(attempt + 1), attempt * 2000);
     }
@@ -541,6 +550,45 @@ class OtobanMakasGame {
     this.menuUI.setUiState('drive');
     if (!coachDone()) {
       this.coach.start({ touch: this.input.isTouch(), steerMode: this.steerMode, roadMode: this.traffic.roadMode });
+    }
+  }
+
+  // Prepares the road behind the menu in the background, a piece per turntable frame: its
+  // textures uploaded a few at a time, its shaders compiled object group by object group (in
+  // parallel where the browser can) for the screen and for the mirror, then drawn once. Calls
+  // queue up, so the one after the traffic models arrive only does what they added. Not while
+  // driving: that draws anyway.
+  warmCoveredRoad() {
+    this.warmsPending = (this.warmsPending ?? 0) + 1;
+    this.warmQueue = (this.warmQueue ?? Promise.resolve())
+      .then(() => this.warmCoveredRoadNow())
+      .catch(() => {})
+      .finally(() => {
+        // Drawn once the last one queued is through, with everything it has prepared
+        if (--this.warmsPending === 0 && this.paused) this.coveredRenderDue = true;
+      });
+    return this.warmQueue;
+  }
+
+  async warmCoveredRoadNow() {
+    const nextFrame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+    if (!this.paused) return;
+    this.drawBatcher.update(); // its batches are meshes of their own, with their own shaders
+    const textures = new Set();
+    this.scene.traverse((o) => {
+      [o.material].flat().forEach((m) => m && Object.values(m).forEach((v) => v?.isTexture && textures.add(v)));
+    });
+    let n = 0;
+    for (const texture of textures) {
+      if (!this.paused) return;
+      this.renderer.initTexture(texture); // already uploaded: only looked up
+      if (++n % 3 === 0) await nextFrame();
+    }
+    for (const object of [...this.scene.children]) {
+      if (!this.paused) return;
+      await this.renderer.compileAsync(object, this.camera, this.scene);
+      await this.cockpit.compileRearMirrorAsync(object, this.scene);
+      await nextFrame();
     }
   }
 
@@ -812,7 +860,9 @@ class OtobanMakasGame {
       );
       this.sound.updateEngine(900, 0, 0, true);
     } else {
-      // Even when paused on the start menu, keep multiplayer synced and render an idle preview!
+      // Start menu: it covers the whole screen, so the road, the cabin and the dashboard behind
+      // it are not updated (they were, on every frame, beside the turntable car's own); only the
+      // online room is kept in sync
       this.multiplayer.update(
         dt,
         {
@@ -829,49 +879,17 @@ class OtobanMakasGame {
         },
         this.world
       );
-      this.world.update(dt * 0.35, 22, this.playerX, false, this.multiplayer.localWorldDistM);
-      const radarCars = this.traffic.getRadarSnapshot(this.playerX);
-      if (this.traffic.roadMode === 'track') {
-        const tDist = this.world?.worldDistM || 0;
-        const tInfo = this.world?.getTrackSectionAt?.(tDist);
-        radarCars.isTrack = true;
-        radarCars.trackProgress = (((tDist % TRACK_LAP_LENGTH) + TRACK_LAP_LENGTH) % TRACK_LAP_LENGTH) / TRACK_LAP_LENGTH;
-        radarCars.turnCode = tInfo?.sec?.code || 'MAIN';
-        radarCars.lap = this.currentLap || 1;
-      } else {
-        radarCars.isTrack = false;
-      }
-      this.cockpit.update(
-        dt,
-        {
-          speedKmh: 88,
-          rpm: 2100 + Math.sin(now * 0.004) * 80,
-          gear: 3,
-          steerInput: Math.sin(now * 0.0012) * 0.08,
-          throttle: 0.2,
-          highBeam: false,
-          combo: 1.0,
-          comboTimer: 0,
-          score: this.score,
-          odometerKm: this.odometerKm,
-          lateralG: 0,
-          cabinNight: Boolean(WEATHER_PRESETS[this.world.weatherKey]?.streetlightsOn),
-          radio: {
-            active: this.radio.isPlaying,
-            title: this.radio.currentTrack?.title || '',
-          },
-        },
-        radarCars
-      );
       this.sound.updateEngine(900, 0, 0, true);
-      this.updateHUD();
     }
 
-    // While the garage or the pause card covers the road, redraw it once a second: enough to keep
-    // its shaders, textures and mirrors warm (and right after a resize) without drawing two 3D
-    // scenes every frame
-    if (this.paused && now - this.lastCoveredRender < 1000) return;
-    this.lastCoveredRender = now;
+    // While the menu or the pause card covers the road it stands still, so it is drawn only when
+    // asked: a resize or a change of screen (the pause card shows it), the warm-up above. Shaders,
+    // textures and mirror targets once prepared stay so; drawing it again every second only cost
+    // the turntable car a frame each time.
+    if (this.paused) {
+      if (!this.coveredRenderDue) return;
+      this.coveredRenderDue = false;
+    }
 
     // 1. Render real-time Rear-View & Wing Mirror texture (the traffic in it from its light copies)
     this.cockpit.renderRearMirror(this.scene, this.mirrorDetail);

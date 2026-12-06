@@ -34,6 +34,7 @@ export class MenuUIController {
       g._viewH = h;
       g.updateCameraProjection();
       g.renderer.setSize(w, h, false);
+      if (g.uiState !== 'menu') g.coveredRenderDue = true; // a resize clears the drawing
     };
     window.addEventListener('resize', resize);
     window.visualViewport?.addEventListener('resize', resize);
@@ -663,6 +664,8 @@ export class MenuUIController {
     const g = this.game;
     g.uiState = state;
     g.paused = state !== 'drive';
+    // The pause card and the countdown show the road as it stands; the menu hides it
+    if (state !== 'menu') g.coveredRenderDue = true;
     document.body.dataset.ui = state;
     g.sound.setMuffled(state === 'pause' || state === 'gameover');
   }
@@ -1004,6 +1007,7 @@ export class MenuUIController {
     if (!g.replay?.active) return;
     g.replay.stopReplay();
     g.updateCameraProjection();
+    if (g.uiState !== 'menu') g.coveredRenderDue = true; // the drone's last view is still on the canvas
 
     document.getElementById('drone-replay-overlay')?.classList.add('hidden');
     document.getElementById('hud-top')?.classList.remove('hidden');

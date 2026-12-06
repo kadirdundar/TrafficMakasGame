@@ -843,6 +843,21 @@ export class CarCockpit {
     if (this.interior3d?.group && interiorWasVisible) this.interior3d.group.visible = true;
   }
 
+  // compileRearMirror in the background, for `object` (all of `scene` by default): the programs
+  // are set up at once (for the mirror's target), and the promise settles once the browser has
+  // compiled them in parallel
+  compileRearMirrorAsync(object, scene = object) {
+    if (!this.renderer) return Promise.resolve();
+    const prevTarget = this.renderer.getRenderTarget();
+    const interiorWasVisible = this.interior3d?.group?.visible;
+    if (this.interior3d?.group) this.interior3d.group.visible = false;
+    this.renderer.setRenderTarget(this.mirrorRenderTarget);
+    const done = this.renderer.compileAsync(object, this.mirrorCamera, scene);
+    this.renderer.setRenderTarget(prevTarget);
+    if (this.interior3d?.group && interiorWasVisible) this.interior3d.group.visible = true;
+    return done;
+  }
+
   // Redrawn every other frame: a full second scene pass is the costliest part of a frame,
   // and a 30 Hz rear view is indistinguishable in a mirror this small.
   // mirrorDetail(on): called with true right before the mirror pass and false right after, so the

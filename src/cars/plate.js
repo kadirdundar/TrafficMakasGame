@@ -29,27 +29,60 @@ function frame() {
 }
 
 // Outermost point of the car across the plate's area at height `y`, in the group's own space:
-// the smallest z at the front, the largest at the back. Rays that run through a grille gap into
-// the car simply lose to the ones that hit the bumper.
+// the smallest z at the front, the largest at the back, sampled on a 3 × 3 grid over the plate.
+// Points that look through a grille gap into the car simply lose to the ones on the bumper.
+// What a ray along z would find, in one pass over the triangles instead of nine raycasts each
+// testing every triangle of the model: that took ~60 ms a car on a desktop, several times that
+// on a phone, as a hitch the moment the car appeared. Triangles outside the plate's area are
+// dropped on their first vertex test, so only the bumper's few are solved.
+const SAMPLE_X = [-PLATE_W * 0.45, 0, PLATE_W * 0.45];
+const SAMPLE_DY = [-PLATE_H * 0.4, 0, PLATE_H * 0.4];
 function measureDepth(group, model, y, front, halfLength) {
   group.updateWorldMatrix(true, true);
   const toGroup = new THREE.Matrix4().copy(group.matrixWorld).invert();
-  const raycaster = new THREE.Raycaster();
-  const origin = new THREE.Vector3();
-  const dir = new THREE.Vector3();
-  const hitLocal = new THREE.Vector3();
+  const m = new THREE.Matrix4();
+  const v = new THREE.Vector3();
+  const xMin = SAMPLE_X[0], xMax = SAMPLE_X[2];
+  const yMin = y + SAMPLE_DY[0], yMax = y + SAMPLE_DY[2];
   let outer = null;
-  for (const x of [-PLATE_W * 0.45, 0, PLATE_W * 0.45]) {
-    for (const dy of [-PLATE_H * 0.4, 0, PLATE_H * 0.4]) {
-      origin.set(x, y + dy, front ? -halfLength - 1 : halfLength + 1).applyMatrix4(group.matrixWorld);
-      dir.set(0, 0, front ? 1 : -1).transformDirection(group.matrixWorld);
-      raycaster.set(origin, dir);
-      const hit = raycaster.intersectObject(model, true)[0];
-      if (!hit) continue;
-      const z = hitLocal.copy(hit.point).applyMatrix4(toGroup).z;
-      outer = outer === null ? z : front ? Math.min(outer, z) : Math.max(outer, z);
+  model.traverse((o) => {
+    if (!o.isMesh || !o.geometry?.attributes.position) return;
+    m.multiplyMatrices(toGroup, o.matrixWorld);
+    const pos = o.geometry.attributes.position;
+    // The mesh's vertices in the group's space, once
+    const p = new Float32Array(pos.count * 3);
+    for (let i = 0; i < pos.count; i++) {
+      v.fromBufferAttribute(pos, i).applyMatrix4(m);
+      p[i * 3] = v.x;
+      p[i * 3 + 1] = v.y;
+      p[i * 3 + 2] = v.z;
     }
-  }
+    const index = o.geometry.index;
+    const count = index ? index.count : pos.count;
+    for (let t = 0; t + 2 < count; t += 3) {
+      const a = (index ? index.getX(t) : t) * 3;
+      const b = (index ? index.getX(t + 1) : t + 1) * 3;
+      const c = (index ? index.getX(t + 2) : t + 2) * 3;
+      const ax = p[a], ay = p[a + 1], bx = p[b], by = p[b + 1], cx = p[c], cy = p[c + 1];
+      if (
+        (ax < xMin && bx < xMin && cx < xMin) || (ax > xMax && bx > xMax && cx > xMax) ||
+        (ay < yMin && by < yMin && cy < yMin) || (ay > yMax && by > yMax && cy > yMax)
+      ) continue;
+      const det = (by - cy) * (ax - cx) + (cx - bx) * (ay - cy);
+      if (Math.abs(det) < 1e-12) continue; // edge-on to the ray
+      for (const sx of SAMPLE_X) {
+        for (const dy of SAMPLE_DY) {
+          const sy = y + dy;
+          const l1 = ((by - cy) * (sx - cx) + (cx - bx) * (sy - cy)) / det;
+          const l2 = ((cy - ay) * (sx - cx) + (ax - cx) * (sy - cy)) / det;
+          const l3 = 1 - l1 - l2;
+          if (l1 < 0 || l2 < 0 || l3 < 0) continue;
+          const z = l1 * p[a + 2] + l2 * p[b + 2] + l3 * p[c + 2];
+          outer = outer === null ? z : front ? Math.min(outer, z) : Math.max(outer, z);
+        }
+      }
+    }
+  });
   return outer ?? (front ? -halfLength : halfLength);
 }
 
