@@ -94,7 +94,7 @@ export default {
     materials: [],
     join: true, // statik parçaları malzemeye göre birleştir (≤ 30 draw call)
     cleanAttributes: true,
-    simplify: { targetTris: 65000, maxError: 0.006, excludeNodes: ['steering_wheel'] },
+    simplify: { targetTris: 35000, maxError: 0.012, excludeNodes: ['steering_wheel'] },
     maxTextureSize: 1024,
     webpQuality: 90,
     compress: true,

@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 import { ENGINE_BRAKING, KMH_PER_SEC_PER_G, longitudinalAccel, roadResistance } from '../progression/performance.js';
 import { nextGear, rpmInGear } from '../progression/drivetrain.js';
-import { setStreakViewer } from '../roadLight.js';
 import { bounceTrackCar, setTrackCarSpeed, stepTrackCar } from '../trackDynamics.js';
 import { TRACK_LAP_LENGTH, WEATHER_PRESETS } from '../world.js';
 import {
@@ -12,7 +11,6 @@ import {
   HEAD_TURN_PER_CURVATURE,
   HEAVE_DAMPING,
   HEAVE_SPRING,
-  OWN_NOSE_Z,
   REV_BLIP,
   ROAD_SEAM_M,
   SHIFT_CUT_SHARE,
@@ -171,12 +169,10 @@ export function updateTrackDriving(g, dt, { rawSteer, throttle, brake, phys, acc
   g.knockVel *= Math.exp(-dt * 3.5);
   if (Math.abs(g.knockVel) < 0.02) g.knockVel = 0;
 
-  // Sliding tyres howl, smoke at the rear and shudder through the car
+  // Sliding tyres howl and shudder through the car
   const fast = THREE.MathUtils.clamp((g.speedKmh - 25) / 30, 0, 1);
   const sliding = Math.max(car.rearSlide, car.frontSlide * 0.7);
   g.tyreHowl = sliding > 0.02 ? 0.3 + 0.8 * sliding : 0;
-  const spinning = car.wheelspin > 0.9 && g.speedKmh < 70 ? 0.5 : 0;
-  g.tyreSmokeAmount = Math.max(car.rearSlide * fast, spinning * Math.min(1, g.speedKmh / 8));
   g.shakeIntensity = Math.max(g.shakeIntensity, 0.05 * sliding * fast);
   g.scoring.updateDriftScore(dt, isOffTrack);
 
@@ -440,13 +436,6 @@ export function updatePhysics(g, dt) {
   } else {
     updateRoadDriving(g, dt, { throttle, steerShare, phys, speedRatio, isCentering, isWet });
   }
-  g.tyreSmoke.update(dt, {
-    amount: isTrackRoad ? g.tyreSmokeAmount : 0,
-    x: g.playerX,
-    yaw: -g.headingAngle,
-    speedMs,
-    night: g.world.weatherKey !== 'day',
-  });
 
   // 5. Critically Damped Suspension Dynamics (Smooth Weight Transfer, Zero Straight-Line Bounce)
   //    How far the body leans and dives is the car's own (car.js → chassis): a tall, softly
@@ -589,10 +578,6 @@ export function updatePhysics(g, dt) {
     g.world
   );
 
-  // Reflections on a wet road point at the camera (last frame's place is close enough) and
-  // end at our own car's nose
-  g.camera.getWorldPosition(g._viewerPos);
-  setStreakViewer(g._viewerPos.x, g._viewerPos.z, OWN_NOSE_Z);
   g.world.update(
     dt,
     speedMs,

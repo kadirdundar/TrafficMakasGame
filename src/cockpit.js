@@ -946,7 +946,10 @@ export class CarCockpit {
     if (this.exteriorView) {
       // Nothing of the cabin is on screen; the overlay canvas stays for the steering drags
       if (!this._overlayCleared && this.overlayCtx) {
-        this.overlayCtx.clearRect(0, 0, this.overlayCanvas.width, this.overlayCanvas.height);
+        // A 1x1 buffer: it draws nothing, so a full-screen one only costs memory and compositing
+        // (setting the size also clears it; the photo cockpit sizes it back up when it draws)
+        this.overlayCanvas.width = 1;
+        this.overlayCanvas.height = 1;
         this._overlayCleared = true;
       }
       return;
@@ -969,7 +972,10 @@ export class CarCockpit {
       if (this.camera) this.wheelScreenBounds = this.interior3d.getWheelScreenBounds(this.camera);
       // The overlay canvas stays in place (it receives wheel drags) but draws nothing
       if (!this._overlayCleared && this.overlayCtx) {
-        this.overlayCtx.clearRect(0, 0, this.overlayCanvas.width, this.overlayCanvas.height);
+        // A 1x1 buffer: it draws nothing, so a full-screen one only costs memory and compositing
+        // (setting the size also clears it; the photo cockpit sizes it back up when it draws)
+        this.overlayCanvas.width = 1;
+        this.overlayCanvas.height = 1;
         this._overlayCleared = true;
       }
       return;

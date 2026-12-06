@@ -2,7 +2,6 @@ import * as THREE from 'three';
 import { SoundEngine } from './audio.js';
 import { CarCockpit, AMBIENT_COLORS } from './cockpit.js';
 import { CarShadows } from './carShadows.js';
-import { TyreSmoke } from './tyreSmoke.js';
 import { DrawBatcher } from './drawBatcher.js';
 import { LUXURY_SPEC } from './vehicleModels.js';
 import { HighwayWorld, MIRROR_SKIP_LAYER, ROAD_MODES, TRACK_LAP_LENGTH, WEATHER_PRESETS } from './world.js';
@@ -32,9 +31,6 @@ import {
   GARAGE_FIRST_MS,
   POWER_MODES,
   POWER_MODE_KEY,
-  RAISE_AFTER_SEC,
-  RAISE_PROBATION_SEC,
-  RENDER_SCALE_KEY,
   STEER_MODES,
   STEER_MODE_KEY,
   TRACK_START_X,
@@ -63,20 +59,22 @@ class OtobanMakasGame {
 
     // Three.js Core Setup
     this.scene = new THREE.Scene();
-    this.renderer = new THREE.WebGLRenderer({
-      antialias: true,
-      powerPreference: 'high-performance',
-    });
-    // Adaptive render scale: starts at the device pixel ratio (max 2), steps down while the
-    // frame rate is too low and back up once there is headroom again (see adaptRenderScale)
+    // Fixed render scale: the device pixel ratio up to the power mode's ceiling. It never changes
+    // during a drive (each change resized the drawing buffer, a hitch of its own on a phone).
     let savedPower = null;
     try {
       savedPower = localStorage.getItem(POWER_MODE_KEY);
     } catch (_) {}
     this.powerMode = POWER_MODES[savedPower] ? savedPower : 'normal';
+    // Multisampling only where pixels are big enough for jagged edges to show: on a 2x screen at
+    // full scale the edges are already fine, and MSAA there is a large share of the GPU's work
+    const startRatio = Math.min(window.devicePixelRatio || 1, POWER_MODES[this.powerMode].pixelRatio);
+    this.renderer = new THREE.WebGLRenderer({
+      antialias: startRatio < 2,
+      powerPreference: 'high-performance',
+    });
     this.frameCap = new FrameCap(POWER_MODES[this.powerMode].fps);
     this.maxPixelRatio = Math.min(window.devicePixelRatio || 1, POWER_MODES[this.powerMode].pixelRatio);
-    this.minPixelRatio = Math.min(1, this.maxPixelRatio);
     this.pixelRatio = this.startPixelRatio();
     this.renderer.setPixelRatio(this.pixelRatio);
     this.renderer.info.autoReset = false; // count draw calls of both passes (mirror + main)
@@ -209,7 +207,6 @@ class OtobanMakasGame {
       for (const peer of this.replay.replayPeers) visit(peer.group, LUXURY_SPEC);
     });
     this.shadowSunKey = '';
-    this.tyreSmoke = new TyreSmoke(this.scene);
 
     // The traffic cars and the roadside segments are made of many small meshes: they are drawn
     // in a few batches instead of one draw call each (same picture, see drawBatcher.js)
@@ -316,7 +313,6 @@ class OtobanMakasGame {
     this.trackSetup = { layout: 'awd', cgHeight: 0.38 };
     this.tyreHowl = 0; // how hard the tyres are sliding, as the lateral g the squeal is driven with
     this.tyreStrain = 0; // road: how fast the sideways speed changes, smoothed (m/s², see TYRE_STRAIN_*)
-    this.tyreSmokeAmount = 0;
     this.chaseYaw = 0; // rad: the direction the chase camera stands behind the car in
     this.driftPoints = 0; // points of the drift in progress
     this.driftIdleSec = 0;
@@ -334,7 +330,6 @@ class OtobanMakasGame {
     this.shiftCutKeep = 1; // share of the drive left during that cut
     this.shiftKick = 0; // how hard the drive comes back when the cut ends
     this.revBlip = 0; // 1 right after a downshift's throttle blip, dies away (see updatePhysics)
-    this._viewerPos = new THREE.Vector3();
     this.knockVel = 0; // m/s sideways, from a knock by another car; dies away on its own
     this.steerLossSec = 0; // the wheel is jolted out of the driver's hands for this long
     this.roadJoint = -1; // last expansion joint / seam driven over
@@ -377,16 +372,7 @@ class OtobanMakasGame {
     this.steerInput = 0;
 
     this.lastTime = performance.now();
-    this.perf = {
-      frames: 0,
-      elapsed: 0,
-      calls: 0,
-      worst: new Float32Array(3), // the window's longest frames, longest first (see adaptRenderScale)
-      window: 0,
-      goodWindows: 0,
-      lastRaise: -Infinity,
-      settle: 0,
-    };
+    this.perf = { frames: 0, elapsed: 0, calls: 0 };
     // 60-second measurement for real phones: 5 taps on the home logo, or ?perf in the URL
     this.perfProbe = new PerfProbe({
       renderer: this.renderer,
@@ -516,14 +502,10 @@ class OtobanMakasGame {
     } catch (_) {}
     this.frameCap.set(fps);
     this.maxPixelRatio = Math.min(window.devicePixelRatio || 1, pixelRatio);
-    this.minPixelRatio = Math.min(1, this.maxPixelRatio);
-    if (changed || this.pixelRatio > this.maxPixelRatio) {
-      // Start the new mode at the scale that held in it last time (its top resolution the first
-      // time); adaptRenderScale steps down if needed
+    if (changed || this.pixelRatio !== this.maxPixelRatio) {
       this.pixelRatio = this.startPixelRatio();
       this.renderer.setPixelRatio(this.pixelRatio);
-      Object.assign(this.perf, { frames: 0, elapsed: 0, calls: 0, goodWindows: 0, lastRaise: -Infinity, settle: 1 });
-      this.perf.worst.fill(0);
+      Object.assign(this.perf, { frames: 0, elapsed: 0, calls: 0 });
     }
     this.showroom?.setPowerMode(fps, pixelRatio);
     document.querySelectorAll('#power-mode-group [data-power]').forEach((btn) => {
@@ -739,90 +721,25 @@ class OtobanMakasGame {
     }
   }
 
-  // Render scale a drive starts at in this power mode: the one that held last time (remembered by
-  // adaptRenderScale), so a phone that cannot draw dense traffic at full resolution does not
-  // stutter through the same steps down at the start of every session
+  // Render scale in this power mode: always its top resolution
   startPixelRatio() {
-    let saved = NaN;
-    try {
-      saved = Number(localStorage.getItem(`${RENDER_SCALE_KEY}_${this.powerMode}`));
-    } catch (_) {}
-    if (!(saved > 0)) return this.maxPixelRatio;
-    return THREE.MathUtils.clamp(saved, this.minPixelRatio, this.maxPixelRatio);
+    return this.maxPixelRatio;
   }
 
-  // Evaluated once per second of frames. The render scale drops a step as soon as the frame rate
-  // falls visibly short of the cap, and climbs back a step only after a long smooth stretch. Each
-  // change resizes the drawing buffer, which on a phone is a hitch of its own, so the scale must
-  // not swing with the traffic: a climb followed by a drop within RAISE_PROBATION_SEC makes the
-  // lower scale the ceiling for the rest of the session.
+  // Frame-rate meter, updated once per second of frames. The render scale stays fixed.
   adaptRenderScale(frameSec) {
     const p = this.perf;
     if (frameSec > 1) return; // tab was in the background: not a representative frame
     p.frames += 1;
     p.elapsed += frameSec;
     p.calls += this.renderer.info.render.calls;
-    // The longest few frames of the window are left out of the judgement: a lone hitch (garbage
-    // collection, a notification) is not something a lower resolution fixes
-    const worst = p.worst;
-    if (frameSec > worst[worst.length - 1]) {
-      let i = worst.length - 1;
-      while (i > 0 && frameSec > worst[i - 1]) {
-        worst[i] = worst[i - 1];
-        i -= 1;
-      }
-      worst[i] = frameSec;
-    }
     if (p.elapsed < 1) return;
-
     const fps = p.frames / p.elapsed;
-    const trimmed = worst.reduce((sum, s) => sum + s, 0);
-    const steadyFps = (p.frames - worst.length) / Math.max(0.001, p.elapsed - trimmed);
     const calls = Math.round(p.calls / p.frames);
-    p.window += 1;
     p.frames = 0;
     p.elapsed = 0;
     p.calls = 0;
-    worst.fill(0);
-
     this.hud.updateFpsMeter(`${Math.round(fps)} FPS · ${this.pixelRatio.toFixed(2)}x · ${calls} çizim`);
-
-    if (p.settle > 0) {
-      p.settle -= 1; // let the resize hitch pass before judging the new scale
-      return;
-    }
-
-    const STEP = 0.25;
-    // Judged against the frame-rate cap: 60 FPS mode steps down under 54 (on a 60 Hz screen that
-    // is already an uneven, juddering picture) and up from 58, the battery saver's 30 FPS under
-    // 27 and from 29
-    const target = POWER_MODES[this.powerMode].fps;
-    let next = this.pixelRatio;
-    if (steadyFps < target * 0.9 && this.pixelRatio > this.minPixelRatio) {
-      if (p.window - p.lastRaise <= RAISE_PROBATION_SEC) {
-        this.maxPixelRatio = Math.max(this.minPixelRatio, this.pixelRatio - STEP);
-      }
-      next = Math.max(this.minPixelRatio, this.pixelRatio - STEP);
-      p.goodWindows = 0;
-    } else if (steadyFps >= target * 0.97) {
-      p.goodWindows += 1;
-      if (p.goodWindows >= RAISE_AFTER_SEC && this.pixelRatio < this.maxPixelRatio) {
-        next = Math.min(this.maxPixelRatio, this.pixelRatio + STEP);
-        p.lastRaise = p.window;
-        p.goodWindows = 0;
-      }
-    } else {
-      p.goodWindows = 0;
-    }
-
-    if (next !== this.pixelRatio) {
-      this.pixelRatio = next;
-      this.renderer.setPixelRatio(next);
-      p.settle = 1;
-      try {
-        localStorage.setItem(`${RENDER_SCALE_KEY}_${this.powerMode}`, String(next));
-      } catch (_) {}
-    }
   }
 
   animate() {

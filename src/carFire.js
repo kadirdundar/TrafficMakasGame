@@ -2,7 +2,7 @@ import * as THREE from 'three';
 
 // A burning engine bay: flames licking up from the bonnet.
 // Rendered as one THREE.Points draw call with per-particle colour, alpha and size attributes
-// (matching src/tyreSmoke.js) and no light source, so shader recompilation never stalls a frame.
+// and no light source, so shader recompilation never stalls a frame.
 
 const FLAME_COUNT = 20;
 

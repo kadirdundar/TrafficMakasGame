@@ -83,7 +83,7 @@ export default {
     ao: { rays: 32, distance: 0.12, strength: 0.75, min: 0.4, skip: [/^MirrorMaterial$/] },
     join: true,
     cleanAttributes: true,
-    simplify: { targetTris: 65000, maxError: 0.006, excludeNodes: ['steering_wheel'] },
+    simplify: { targetTris: 35000, maxError: 0.012, excludeNodes: ['steering_wheel'] },
     maxTextureSize: 1024,
     // The cabin atlas, upscaled and sharpened by prep.mjs: every symbol on the dash sits in it
     textureSizes: [[/InteriorA_Material/, 2048, ['baseColor']]],

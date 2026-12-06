@@ -298,7 +298,7 @@ export default {
     ao: { rays: 32, distance: 0.12, strength: 0.75, min: 0.4, skip: [/^(w206_gauges|w206_screen|AmbientLED|MirrorMaterial)$/] },
     join: true,
     cleanAttributes: true,
-    simplify: { targetTris: 65000, maxError: 0.006, excludeNodes: ['steering_wheel'] },
+    simplify: { targetTris: 35000, maxError: 0.012, excludeNodes: ['steering_wheel'] },
     maxTextureSize: 1024,
     webpQuality: 90,
     compress: true,

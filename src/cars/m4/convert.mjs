@@ -88,7 +88,7 @@ export default {
       [/hood1|body1|PAINT/, { metallic: 0.85, roughness: 0.22 }],
     ],
     // Budget: ≤ 65k triangles; the wheel keeps every triangle (it fills the view)
-    simplify: { targetTris: 65000, maxError: 0.006, excludeNodes: ['steering_wheel'] },
+    simplify: { targetTris: 35000, maxError: 0.012, excludeNodes: ['steering_wheel'] },
     maxTextureSize: 1024,
     // Body panels seen only at the edges of the view
     textureSizes: [[/body1|hood1|bodykit/, 512], [/interior1|plast1|InteriorA/, 512, ['metallicRoughness', 'normal']]],

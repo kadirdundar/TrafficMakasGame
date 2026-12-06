@@ -62,14 +62,13 @@ export class TrafficManager {
     this.scene = scene;
     this.modelsAfter = modelsAfter;
     this.vehicles = [];
-    this.densityMode = 'heavy'; // 'normal' | 'heavy' | 'extreme'
+    this.densityMode = 'normal'; // 'normal' | 'heavy' | 'extreme'
     this.maxVehicles = 18;
     this.roadMode = 'highway'; // 'highway' | 'twoway'
     this.isRemoteControlled = false;
     // Lanes shut by road works or a broken-down car (src/roadClosures.js, set by the game)
     this.closures = null;
     this.nightLights = null; // Synced from world.weatherKey in update()
-    this.wetRoad = false; // rain: the cars' lamps leave streaks on the road (also from update())
 
     // Track recent makas timestamp to detect "ÇİFT MAKAS / İĞNE DELİĞİ" (threading the needle between 2 cars)
     this.lastMakasTime = 0;
@@ -87,11 +86,6 @@ export class TrafficManager {
       car.nightOn = night;
       car.visual.setNight(night);
     }
-  }
-
-  setWetRoad(wet) {
-    this.wetRoad = wet;
-    for (const car of this.vehicles) car.visual.setWet(wet);
   }
 
   // Rear-view mirror pass: every car drawn from its light copy (see createTrafficVehicle)
@@ -208,7 +202,6 @@ export class TrafficManager {
           car.leftBlinker = built.leftBlinker;
           car.rightBlinker = built.rightBlinker;
           if (car.nightOn !== undefined) built.setNight(car.nightOn);
-          built.setWet(this.wetRoad);
         });
         this.onModelsReady?.();
       })
@@ -725,8 +718,6 @@ export class TrafficManager {
           car.visual.setNight(on);
         }
       }
-      const wet = Boolean(WEATHER_PRESETS[world.weatherKey]?.rain);
-      if (wet !== this.wetRoad) this.setWetRoad(wet);
     }
 
     // Traffic has to cover the whole pack: from the leading player to the trailing one
@@ -975,7 +966,6 @@ export class TrafficManager {
       car.mesh.position.set(car.x + curveX + car.knockX, curveY, car.z);
       car.mesh.rotation.y = laneChangeYaw + curveYaw + car.knockYaw + (car.dir < 0 ? Math.PI : 0);
       car.visual.setDistance(Math.abs(car.z));
-      if (this.wetRoad) car.visual.placeWetStreak(car.dir);
 
       // 4. COLLISION & MAKAS (NEAR-MISS) DETECTION around Z = 0
       const absZ = Math.abs(car.z);

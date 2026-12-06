@@ -1,13 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import {
-  STREAK_REACH,
-  aimStreak,
-  createLampPoolTexture,
-  fadeInFog,
-  roadQuads,
-  wetStreakMaterial,
-} from './roadLight.js';
+import { createLampPoolTexture, fadeInFog, roadQuads } from './roadLight.js';
 
 // Objects on this layer are drawn by the main camera but skipped by the rear-view mirror
 export const MIRROR_SKIP_LAYER = 1;
@@ -49,9 +42,8 @@ export const WEATHER_PRESETS = {
     roadRoughness: 0.18, // Wet shiny asphalt
     roadMetalness: 0.48,
     streetlightsOn: true,
-    // A wet road scatters less of the lamps' light back up: its pools are fainter, the lights
-    // show as streaks on the water instead (roadLight.js)
-    lampPool: 0.15,
+    // A wet road scatters less of the lamps' light back up: its pools are fainter
+    lampPool: 0.3,
     rain: true,
   },
   sunset: {
@@ -903,17 +895,14 @@ export class HighwayWorld {
     this.lampFixtures = [];
     this._sceneryDisposables = new Set();
     this.lampPoolMat = null;
-    this.wetRoad = false;
-    this.rainSystem = null;
 
-    // Player Headlights & High-beam (Selektör) SpotLights
+    // Player headlights & high beam (Selektör): light pools on the road, see below
     this.headlightGroup = new THREE.Group();
     this.scene.add(this.headlightGroup);
 
     this.buildLights();
     this.buildRoad();
     this.buildRoadsideScenery();
-    this.buildRainParticles();
     this.applyWeather('night');
   }
 
@@ -1194,24 +1183,8 @@ export class HighwayWorld {
     this.nightLevel = 1;
     this.scene.environmentIntensity = 0.85;
 
-    // Player Low-Beam Headlight (Wider, brighter & longer throw for night highway visibility)
-    this.lowBeamLight = new THREE.SpotLight(0xf4f9ff, 14.0, 165, Math.PI / 2.4, 0.45, 0.85);
-    this.lowBeamLight.position.set(0, 0.9, -1.7);
-    this.lowBeamTarget = new THREE.Object3D();
-    this.lowBeamTarget.position.set(0, 0.0, -65);
-    this.headlightGroup.add(this.lowBeamLight);
-    this.headlightGroup.add(this.lowBeamTarget);
-    this.lowBeamLight.target = this.lowBeamTarget;
-
-    // Player High-Beam (Selektör) SpotLight
-    this.highBeamLight = new THREE.SpotLight(0xd8ecff, 0, 230, Math.PI / 2.5, 0.22, 0.7);
-    this.highBeamLight.position.set(0, 0.95, -1.7);
-    this.highBeamTarget = new THREE.Object3D();
-    this.highBeamTarget.position.set(0, 0.5, -140);
-    this.headlightGroup.add(this.highBeamLight);
-    this.headlightGroup.add(this.highBeamTarget);
-    this.highBeamLight.target = this.highBeamTarget;
-
+    // The headlights are not real lights (a light source is computed for every pixel of every
+    // lit material on screen): the road ahead gets their light from the pools below
     // The visible pool of light on the road ahead: low beam, and the longer reach of the
     // high beam. Laid on the road and bent with it like the asphalt (curvable geometry);
     // the group carries it sideways with the player's car.
@@ -1462,6 +1435,7 @@ export class HighwayWorld {
     leftBarrierGeo.dispose();
     rightBarrierGeo.dispose();
     const barriersMesh = new THREE.Mesh(barriersGeo, barrierMat);
+    barriersMesh.layers.set(MIRROR_SKIP_LAYER); // roadside: not in the rear-view mirror
     this.scene.add(barriersMesh);
     this.barriers = [
       { mesh: barriersMesh, curvable: this.registerCurvableGeometry(barriersGeo) },
@@ -1574,13 +1548,9 @@ export class HighwayWorld {
         polygonOffsetUnits: -1,
       })
     ));
-    const lampHeadX = half - 0.85; // |x| of the lamp heads (poleX - side * 2.2 below)
     const poolW = Math.min(11, half * 1.3);
     const lampPoolGeo = keep(roadQuads({ xs: [-half * 0.6, half * 0.6], width: poolW, y: 0.025 }));
     lampPoolGeo.translate(0, 0, -0.5).scale(1, 1, 15); // 15 m long, centred under the lamps
-    // On a wet road: each lamp's reflection, a streak from its foot towards the viewer. The
-    // texture is laid back to front (its bright part near the viewer, see STREAK_REACH).
-    const lampStreakGeo = keep(roadQuads({ xs: [0], width: 1.1, hex: 0xffc277, k: 0.35, vNear: 1, vFar: 0 }));
 
     const reflectorMat = keep(new THREE.MeshBasicMaterial({ vertexColors: true }));
 
@@ -2103,16 +2073,10 @@ export class HighwayWorld {
       buildings.layers.set(MIRROR_SKIP_LAYER);
       highwayGroup.add(buildings);
 
-      // Light of the two lamps on the road, and their reflections when it is wet (turned
-      // towards the viewer every frame, see update)
-      highwayGroup.add(new THREE.Mesh(lampPoolGeo, this.lampPoolMat));
-      segGroup.lampStreaks = [-1, 1].map((side) => {
-        const streak = new THREE.Mesh(lampStreakGeo, wetStreakMaterial());
-        streak.position.x = side * lampHeadX;
-        streak.visible = false;
-        highwayGroup.add(streak);
-        return streak;
-      });
+      // Light of the two lamps on the road
+      const lampPool = new THREE.Mesh(lampPoolGeo, this.lampPoolMat);
+      lampPool.userData.mirrorKeep = true; // light on the road: part of the road in the mirror
+      highwayGroup.add(lampPool);
 
       // Overhead Highway Gantry Sign every 6 segments
       if (i % 6 === 2 && !twoWay) {
@@ -2329,38 +2293,14 @@ export class HighwayWorld {
       segGroup.trackGroup = trackGroup;
       segGroup.segIndex = i;
 
+      // The rear-view mirror shows only the road and the traffic: everything at the roadside
+      // (posts, lamps, signs, tunnels, bridges, buildings) is left out of its pass
+      segGroup.traverse((o) => {
+        if (o.isMesh && !o.userData.mirrorKeep) o.layers.set(MIRROR_SKIP_LAYER);
+      });
       this.scene.add(segGroup);
       this.sceneryItems.push(segGroup);
     }
-  }
-
-  // Falling rain: each drop is a short thin line along the way it moves past the car (down, and
-  // towards us as fast as we drive), the streak a falling drop leaves in the eye. Vertex 2i is
-  // the drop, 2i + 1 the end of its streak.
-  buildRainParticles() {
-    const count = 1400;
-    const positions = new Float32Array(count * 6);
-    for (let i = 0; i < count; i++) {
-      const x = (Math.random() - 0.5) * 28;
-      const y = Math.random() * 14;
-      const z = 10 - Math.random() * 140;
-      positions.set([x, y, z, x, y + 0.5, z], i * 6);
-    }
-
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-
-    const mat = new THREE.LineBasicMaterial({
-      color: 0x9fb8d8,
-      transparent: true,
-      opacity: 0.38,
-      depthWrite: false,
-    });
-
-    this.rainSystem = new THREE.LineSegments(geo, mat);
-    this.rainSystem.frustumCulled = false; // its drops are always around the car
-    this.rainSystem.visible = false;
-    this.scene.add(this.rainSystem);
   }
 
   applyWeather(key) {
@@ -2403,23 +2343,12 @@ export class HighwayWorld {
       mat.color.setHex(preset.streetlightsOn ? 0xffdf99 : 0x64748b);
     });
 
-    if (this.rainSystem) {
-      this.rainSystem.visible = preset.rain;
-    }
-
     if (this.lampPoolMat) {
       this.lampPoolMat.opacity = preset.lampPool ?? 0;
       this.lampPoolMat.visible = this.lampPoolMat.opacity > 0;
     }
-    // On a wet road every light also throws a streak towards the viewer (lamps here, the
-    // traffic's in traffic.js)
-    this.wetRoad = Boolean(preset.rain);
-    if (!this.wetRoad) {
-      for (const seg of this.sceneryItems) seg.lampStreaks?.forEach((s) => (s.visible = false));
-    }
 
     // Adjust player low-beams based on day/night
-    this.lowBeamLight.intensity = preset.streetlightsOn ? 14.0 : 2.5;
     // Daylight drowns the pool of the headlamps; at dusk, at night and in the rain it shows
     this.headlightPoolStrength = preset.streetlightsOn ? 0.6 : 0.06;
 
@@ -2468,7 +2397,6 @@ export class HighwayWorld {
     }
     const beam = (p) => (p.streetlightsOn ? 0.6 : 0.06);
     this.headlightPoolStrength = lerp(beam(a), beam(b), t);
-    this.lowBeamLight.intensity = lerp(a.streetlightsOn ? 14 : 2.5, b.streetlightsOn ? 14 : 2.5, t);
 
     // The lamps come on (or go off) over the middle of the fade, not all at once; the traffic
     // and the cabin follow this level too
@@ -2619,18 +2547,6 @@ export class HighwayWorld {
       const isHighway = zone === 'highway';
 
       if (seg.highwayGroup) seg.highwayGroup.visible = !isTrack && isHighway;
-      if (this.wetRoad && seg.lampStreaks && !isTrack && isHighway) {
-        // Each lamp's reflection points from the foot of the lamp at the camera
-        const yaw = seg.rotation.y;
-        const cos = Math.cos(yaw);
-        const sin = Math.sin(yaw);
-        for (const streak of seg.lampStreaks) {
-          const lx = streak.position.x;
-          const lampX = seg.position.x + lx * cos;
-          const lampZ = seg.position.z - lx * sin;
-          aimStreak(streak, lampX, lampZ, yaw, STREAK_REACH.lamp, 70);
-        }
-      }
       if (seg.tunnelGroup) seg.tunnelGroup.visible = !isTrack && isTunnel;
       if (seg.bridgeGroup) seg.bridgeGroup.visible = !isTrack && isBridge;
       if (seg.trackGroup) {
@@ -2710,21 +2626,18 @@ export class HighwayWorld {
 
     if (playerZone === 'tunnel') {
       if (this.groundMesh) this.groundMesh.visible = false;
-      if (this.rainSystem) this.rainSystem.visible = false;
       this.ambientLight.color.lerp(this.tunnelAmbientColor, dt * 3.5);
       this.ambientLight.intensity = THREE.MathUtils.lerp(this.ambientLight.intensity, 1.85, dt * 3.5);
       this.hemiLight.color.lerp(this.tunnelHemiColor, dt * 3.5);
       this.dirLight.intensity = THREE.MathUtils.lerp(this.dirLight.intensity, 0.2, dt * 3.5);
     } else if (playerZone === 'bridge') {
       if (this.groundMesh) this.groundMesh.visible = false;
-      if (this.rainSystem) this.rainSystem.visible = Boolean(preset.rain);
       this.ambientLight.color.lerp(light.ambientColorObj, dt * 3.5);
       this.ambientLight.intensity = THREE.MathUtils.lerp(this.ambientLight.intensity, light.ambientIntensity, dt * 3.5);
       this.hemiLight.color.lerp(light.dirColorObj, dt * 3.5);
       this.dirLight.intensity = THREE.MathUtils.lerp(this.dirLight.intensity, light.dirIntensity, dt * 3.5);
     } else {
       if (this.groundMesh) this.groundMesh.visible = true;
-      if (this.rainSystem) this.rainSystem.visible = Boolean(preset.rain);
       this.ambientLight.color.lerp(light.ambientColorObj, dt * 3.5);
       this.ambientLight.intensity = THREE.MathUtils.lerp(this.ambientLight.intensity, light.ambientIntensity, dt * 3.5);
       this.hemiLight.color.lerp(light.dirColorObj, dt * 3.5);
@@ -2733,11 +2646,6 @@ export class HighwayWorld {
 
     // Update Headlight & Selektör position to follow player car X + Audi Matrix Adaptive Cornering light swivel
     this.headlightGroup.position.x = playerX;
-    this.lowBeamTarget.position.x = this.getCurveOffsetAtZ(-55) * 0.7;
-    this.lowBeamTarget.position.y = isTrack ? this.getElevationOffsetAtZ(-55) * 0.6 : 0.0;
-    this.highBeamTarget.position.x = this.getCurveOffsetAtZ(-115) * 0.7;
-    this.highBeamTarget.position.y = isTrack ? 0.5 + this.getElevationOffsetAtZ(-115) * 0.6 : 0.5;
-    this.highBeamLight.intensity = highBeamActive ? 28.0 : 0.0;
     const poolFade = Math.min(1, dt * 10);
     const lowPool = this.lowBeamPool.material;
     lowPool.opacity += (this.headlightPoolStrength - lowPool.opacity) * poolFade;
@@ -2745,33 +2653,6 @@ export class HighwayWorld {
     highPool.opacity += ((highBeamActive ? this.headlightPoolStrength * 0.8 : 0) - highPool.opacity) * poolFade;
     this.lowBeamPool.visible = lowPool.opacity > 0.005;
     this.highBeamPool.visible = highPool.opacity > 0.005;
-
-    // Update falling rain streaks if Rainy weather is active
-    if (this.rainSystem && this.rainSystem.visible) {
-      const pos = this.rainSystem.geometry.attributes.position;
-      const arr = pos.array;
-      const count = pos.count / 2;
-      const fall = 18;
-      const rush = speedMs * 0.85;
-      const dy = fall * dt;
-      const dz = rush * dt;
-      // The streak covers ~1/30 s of the drop's path
-      const tailY = fall * 0.033;
-      const tailZ = rush * 0.033;
-      for (let i = 0; i < count; i++) {
-        const idx = i * 6;
-        let y = arr[idx + 1] - dy;
-        let z = arr[idx + 2] + dz;
-        if (y < 0) y = 14;
-        if (z > 10) z -= 140;
-        arr[idx + 1] = y;
-        arr[idx + 2] = z;
-        arr[idx + 3] = arr[idx];
-        arr[idx + 4] = y + tailY;
-        arr[idx + 5] = z - tailZ;
-      }
-      pos.needsUpdate = true;
-    }
   }
 
   getCurrentZone() {

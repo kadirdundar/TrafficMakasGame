@@ -42,8 +42,6 @@ export const REV_BLIP = 0.07;
 export const TYRE_STRAIN_FROM = 21;
 export const TYRE_STRAIN_PER_KMH = 0.04;
 export const TYRE_STRAIN_SPAN = 12;
-// Where the player's car ends in front (the car is centred on z = 0, the chase view draws it so)
-export const OWN_NOSE_Z = -2.5;
 // Body heave on the springs: ~1.1 Hz, damping ratio ~0.4 (a soft, floating ride)
 export const HEAVE_SPRING = 48;
 export const HEAVE_DAMPING = 5.5;
@@ -98,12 +96,6 @@ export const POWER_MODES = {
   normal: { fps: 60, pixelRatio: 2 },
   saver: { fps: 30, pixelRatio: 1.25 },
 };
-// Adaptive render scale (adaptRenderScale): seconds of smooth frames before it climbs a step, how
-// long after a climb a drop means the climb failed, and where the scale that held is remembered
-// (per power mode, as `${RENDER_SCALE_KEY}_normal` / `_saver`)
-export const RAISE_AFTER_SEC = 12;
-export const RAISE_PROBATION_SEC = 30;
-export const RENDER_SCALE_KEY = 'otoban_render_scale';
 
 // Garage camera view that shows each part best (src/showroom.js → VIEWS)
 export const PART_VIEWS = {

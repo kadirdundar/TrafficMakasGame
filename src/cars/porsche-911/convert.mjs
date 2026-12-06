@@ -105,7 +105,7 @@ export default {
     ],
     join: true,
     cleanAttributes: true,
-    simplify: { targetTris: 60000, maxError: 0.008, excludeNodes: ['steering_wheel'] },
+    simplify: { targetTris: 35000, maxError: 0.012, excludeNodes: ['steering_wheel'] },
     maxTextureSize: 1024,
     webpQuality: 90,
     compress: true,

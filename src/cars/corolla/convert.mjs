@@ -101,7 +101,7 @@ export default {
     materials: [[/^main_paint$/, { color: [0.26, 0.26, 0.27], metallic: 0.8, roughness: 0.42 }]],
     join: true,
     cleanAttributes: true,
-    simplify: { targetTris: 65000, maxError: 0.006, excludeNodes: ['steering_wheel'] },
+    simplify: { targetTris: 35000, maxError: 0.012, excludeNodes: ['steering_wheel'] },
     maxTextureSize: 1024,
     // Tiling grain / weave maps repeat many times over a panel: small copies look the same
     textureSizes: [[/^(fabric_high|carpet\.002|belts|car_plastic_grainy_gray|dark_plastic_grainy|speaker|leather)$/, 256], [/^seat_fabric$/, 512]],
