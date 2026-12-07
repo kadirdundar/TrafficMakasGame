@@ -26,6 +26,12 @@ export const TEST_MODE = typeof location !== 'undefined' && new URLSearchParams(
 const STORAGE_KEY = TEST_MODE ? 'otoban_profile_test' : 'otoban_profile_v2';
 const SAVE_DELAY_MS = 4000;
 
+// The free car a new player starts in is the weakest one (the car.js with `price: 0`, see
+// src/cars/index.js). Until December 2026 that was the Audi A8: everyone who had already opened
+// the game by then keeps it. `starter` in the save marks that this was settled, once per save.
+const STARTER_ERA = 'passat-b5';
+const FORMER_STARTER = 'a8';
+
 export function carPrice(car) {
   return car?.price ?? DEFAULT_CAR_PRICE;
 }
@@ -35,7 +41,7 @@ const isObject = (v) => Boolean(v) && typeof v === 'object';
 
 function freshProfile() {
   const parts = Object.fromEntries(PART_KEYS.map((key) => [key, {}]));
-  return { coins: STARTING_COINS, totalEarned: 0, owned: [], upgrades: {}, ...parts, plates: {}, daily: {} };
+  return { coins: STARTING_COINS, totalEarned: 0, owned: [], upgrades: {}, ...parts, plates: {}, daily: {}, starter: null };
 }
 
 function readStored() {
@@ -51,6 +57,7 @@ function readStored() {
       ...Object.fromEntries(PART_KEYS.map((key) => [key, isObject(data[key]) ? data[key] : {}])),
       plates: isObject(data.plates) ? data.plates : {},
       daily: isObject(data.daily) ? data.daily : {},
+      starter: typeof data.starter === 'string' ? data.starter : null,
     };
   } catch (_) {
     return freshProfile();
@@ -63,6 +70,20 @@ export class PlayerProfile {
     if (TEST_MODE) this.data.coins = Math.max(this.data.coins, TEST_MIN_COINS);
     this.saveTimer = null;
     this.listeners = new Set();
+    this.keepFormerStarter();
+  }
+
+  // A player who opened the game while the A8 was the free car (a save, or a car picked in the
+  // garage, which the menu stores on every visit) keeps it as theirs
+  keepFormerStarter() {
+    if (this.data.starter === STARTER_ERA) return;
+    let playedBefore = false;
+    try {
+      playedBefore = localStorage.getItem(STORAGE_KEY) !== null || localStorage.getItem('otoban_selected_car') !== null;
+    } catch (_) {}
+    if (playedBefore && !this.data.owned.includes(FORMER_STARTER)) this.data.owned.push(FORMER_STARTER);
+    this.data.starter = STARTER_ERA;
+    this.flush();
   }
 
   get coins() {

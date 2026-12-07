@@ -12,8 +12,9 @@ export default {
   variant: 'D5 · quattro',
   aliases: ['audi'],
   // New version only (garage price in coins, stats): src/cars/README.md → performance
-  // Starter car: every profile owns it
-  price: 0,
+  // A flagship saloon: a little above the C-Class it outruns, well below the first sports car.
+  // The free starter car until December 2026; players from then keep it (progression/profile.js)
+  price: 35000,
   performance: { topSpeed: 250, power: 0.84, traction: 0.86, handling: 0.9, braking: 0.92, upgradeCost: 1 },
   // Audi A8 60 TFSI: 4.0 V8 biturbo, ZF 8-speed automatic, quattro, double glazing
   drivetrain: { gears: [5.0, 3.2, 2.14, 1.72, 1.31, 1.0, 0.82, 0.64], finalDrive: 2.85, wheelCircumference: 2.23, redline: 6500, cylinders: 8, insulation: 1, turbo: 1, engineSound: 'v8' },
