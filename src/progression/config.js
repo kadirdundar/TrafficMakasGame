@@ -18,9 +18,9 @@ export const COINS_PER_KM = 8;
 // their own, so two phones trading deliberate crashes earn less than driving alone.
 export const MATCH_WIN_COINS = 250;
 
-// Coins a fresh profile starts with: none, the first coins come from the first drive and the
-// first day's login reward
-export const STARTING_COINS = 0;
+// Coins a fresh profile starts with. Since December 2026 everyone starts with a million: saves
+// made before then are topped up to it once (src/progression/profile.js → grantStartingCoins)
+export const STARTING_COINS = 1000000;
 
 // For testers only: opened with ?test in the address, the game uses a separate save topped up to
 // at least this many coins, so every car, upgrade and part can be tried (src/progression/profile.js).

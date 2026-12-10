@@ -192,6 +192,38 @@ async function simplifyDoc(doc, opts) {
     (after > opts.targetTris ? ` — hedefe inmedi: maxError'ı büyüt ya da görünmeyen düğümleri dropNodes ile at` : ''));
 }
 
+// Drops the triangles whose centre lies outside `box` [[x0, y0, z0], [x1, y1, z1]] (baked
+// model space, metres): parts of the car the driver never sees from the seat (boot, rear bumper),
+// so the triangle budget goes to the cabin. The steering wheel is left whole.
+function clipToBox(root, box) {
+  if (!box) return;
+  const [[x0, y0, z0], [x1, y1, z1]] = box;
+  let removed = 0;
+  for (const node of root.listNodes()) {
+    if (!node.getMesh() || node.getName() === 'steering_wheel') continue;
+    for (const prim of node.getMesh().listPrimitives()) {
+      const idxAcc = prim.getIndices();
+      const pos = prim.getAttribute('POSITION');
+      if (!idxAcc || !pos) continue;
+      const idx = idxAcc.getArray();
+      const kept = [];
+      const a = [], b = [], c = [];
+      for (let t = 0; t < idx.length; t += 3) {
+        pos.getElement(idx[t], a);
+        pos.getElement(idx[t + 1], b);
+        pos.getElement(idx[t + 2], c);
+        const x = (a[0] + b[0] + c[0]) / 3;
+        const y = (a[1] + b[1] + c[1]) / 3;
+        const z = (a[2] + b[2] + c[2]) / 3;
+        if (x >= x0 && x <= x1 && y >= y0 && y <= y1 && z >= z0 && z <= z1) kept.push(idx[t], idx[t + 1], idx[t + 2]);
+        else removed++;
+      }
+      idxAcc.setArray(new Uint32Array(kept));
+    }
+  }
+  console.log(`  Görünmeyen bölge kesildi: ${removed} üçgen (clipBox)`);
+}
+
 // Final cleanup; `compress` adds meshopt geometry compression (the game decodes it)
 async function finish(doc, opts) {
   await doc.transform(prune(), dedup(), reorder({ encoder: MeshoptEncoder }));
@@ -703,6 +735,7 @@ async function buildCockpit(matrices) {
   await addDetailNormals(doc, ck.detail); // before cleanAttributes: normal-mapped parts keep UVs
   if (ck.cleanAttributes) cleanAttributes(root);
 
+  clipToBox(root, ck.clipBox);
   await simplifyDoc(doc, ck.simplify);
   // Fewer draw calls: everything except the nodes the game looks up by name (wheel, mirrors,
   // LED strips, floor, and `keepSeparate` for atlasPatches / satinPieces) is joined by material
@@ -712,8 +745,8 @@ async function buildCockpit(matrices) {
   }
   bakeAmbientOcclusion(doc, ck.ao);
   await compressTextures(doc, { quality: ck.webpQuality ?? 90, maxSize: ck.maxTextureSize, sizes: ck.textureSizes });
-  const keep = texturesOfNodes(doc, ck.keepDrawable);
-  await encodeKtx2(doc, { keep: (t) => keep.has(t), label: 'kokpit' });
+  const drawable = texturesOfNodes(doc, ck.keepDrawable);
+  await encodeKtx2(doc, { keep: (t) => drawable.has(t), label: 'kokpit' });
   await finish(doc, ck);
   await save(io, doc, outPath(ck.out));
 }

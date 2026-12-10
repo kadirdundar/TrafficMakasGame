@@ -31,6 +31,9 @@ const SAVE_DELAY_MS = 4000;
 // the game by then keeps it. `starter` in the save marks that this was settled, once per save.
 const STARTER_ERA = 'passat-b5';
 const FORMER_STARTER = 'a8';
+// Marks a save that has had the December 2026 top-up to STARTING_COINS, so coins spent after it
+// are not refilled on the next visit
+const COIN_GRANT = 'million-2026-12';
 
 export function carPrice(car) {
   return car?.price ?? DEFAULT_CAR_PRICE;
@@ -41,7 +44,7 @@ const isObject = (v) => Boolean(v) && typeof v === 'object';
 
 function freshProfile() {
   const parts = Object.fromEntries(PART_KEYS.map((key) => [key, {}]));
-  return { coins: STARTING_COINS, totalEarned: 0, owned: [], upgrades: {}, ...parts, plates: {}, daily: {}, starter: null };
+  return { coins: STARTING_COINS, totalEarned: 0, owned: [], upgrades: {}, ...parts, plates: {}, daily: {}, starter: null, grant: COIN_GRANT };
 }
 
 function readStored() {
@@ -58,6 +61,7 @@ function readStored() {
       plates: isObject(data.plates) ? data.plates : {},
       daily: isObject(data.daily) ? data.daily : {},
       starter: typeof data.starter === 'string' ? data.starter : null,
+      grant: typeof data.grant === 'string' ? data.grant : null,
     };
   } catch (_) {
     return freshProfile();
@@ -71,6 +75,15 @@ export class PlayerProfile {
     this.saveTimer = null;
     this.listeners = new Set();
     this.keepFormerStarter();
+    this.grantStartingCoins();
+  }
+
+  // Everyone gets STARTING_COINS once: an older save with fewer coins is topped up to it
+  grantStartingCoins() {
+    if (this.data.grant === COIN_GRANT) return;
+    this.data.coins = Math.max(this.data.coins, STARTING_COINS);
+    this.data.grant = COIN_GRANT;
+    this.flush();
   }
 
   // A player who opened the game while the A8 was the free car (a save, or a car picked in the

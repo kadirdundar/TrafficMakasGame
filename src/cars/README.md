@@ -183,6 +183,7 @@ Düğüm adları `npm run car:inspect` çıktısındaki adlardır; desenler RegE
 | `*.materials` | `[desen, { color, alpha, metallic, roughness }]`: PBR düzeltmeleri, ilk eşleşen (renk doğrusal RGB). |
 | `*.cleanAttributes` | Dokusuz malzemelerden UV/tangent/renk verisini siler (dosya küçülür, birleştirme artar). |
 | `*.maxTextureSize`, `*.webpQuality` | Doku boyu sınırı ve WebP kalitesi. |
+| `cockpit.clipBox` | `[[x0,y0,z0],[x1,y1,z1]]` (m, model ekseninde, burun -Z): merkezi kutu dışında kalan üçgenler sadeleştirmeden önce atılır. Koltuktan görünmeyen bagaj, arka kapı ve arka tampon üçgen bütçesini yemesin, kabin detayı kalsın diye. Direksiyon kesilmez. |
 | `cockpit.keepDrawable` | Dokular en son KTX2'ye çevrilir (GPU'da sıkıştırılmış kalır; `toktx` gerekir, bkz. `tools/lib/ktx2.mjs`). Oyunun canvas'a çizdiği atlaslar (arka planlı `atlasPatches`) KTX2 olamaz: o düğümlerin adını buraya yaz, ana renk dokuları WebP kalır. Önceden üretilmiş GLB'ler: `npm run car:ktx2`. |
 | `*.textureSizes` | `[desen, px, kanallar?]`: eşleşen malzemelerin dokularına ayrı sınır (`kanallar` ile sadece ör. `['metallicRoughness', 'occlusion', 'normal']`) (ör. panel boyunca tekrar eden kumaş/plastik doku ve normal haritaları için 256). Kokpit dosyasını en çok bunlar büyütür. |
 | `*.ao` | `{ rays, distance, strength, min, skip }`: önceden hesaplanmış ortam gölgesi (`tools/lib/ambient-occlusion.mjs`), köşe rengi (COLOR_0) olarak saklanır; oyunda ek maliyeti yok. `distance` ışın boyu (m): dışta ~0.3, kabinde ~0.12. |

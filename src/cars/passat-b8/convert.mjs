@@ -64,10 +64,20 @@ export default {
       { name: 'mirror_right', from: 'passatb8.011_oglinzi_0', x: [0.8, 1.1] },
       { name: 'mirror_center', from: 'passatb8.011_oglinzi_0', x: [-0.2, 0.2] },
     ],
-    materials: [],
+    // The source cabin has no textures: dashboard, seats and door cards one flat dark grey,
+    // headliner, pillars and trim pure black. From the seat that read as an empty black box;
+    // lifted to charcoal and soft anthracite (linear RGB), and given baked ambient occlusion
+    materials: [
+      [/^interior$/, { color: [0.062, 0.058, 0.054] }],
+      [/^negru$/, { color: [0.024, 0.024, 0.026] }],
+    ],
+    ao: { rays: 32, distance: 0.12, strength: 0.75, min: 0.4, skip: [/^(MirrorMaterial|interior\.002)$/] },
     join: true,
     cleanAttributes: true,
-    simplify: { targetTris: 35000, maxError: 0.012, excludeNodes: ['steering_wheel'] },
+    // Only what the driver sees from the seat (front of the B-pillars, hood ahead): the boot,
+    // rear doors and rear bumper took most of the budget, and the simplifier stripped the cabin
+    clipBox: [[-1.2, -1, -2.0], [1.2, 1, 0.8]],
+    simplify: { targetTris: 50000, maxError: 0.012, excludeNodes: ['steering_wheel'] },
     maxTextureSize: 1024,
     webpQuality: 90,
     compress: true,
