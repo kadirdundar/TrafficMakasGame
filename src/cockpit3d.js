@@ -117,6 +117,21 @@ function applyMirror(obj, mat, u0, u1) {
 
 // Collapses static sub-meshes that share a material, renderOrder, and attribute layout into
 // one draw call per group, skipping dynamic subtrees (steering wheel, wipers, screens, rain, LEDs).
+// Meshopt-compressed models keep positions and normals as normalized integers (-1..1, with the
+// scale on the node). Moved into the root's space as they are, every vertex outside -1..1 would
+// be clamped to the edge: long slivers across the cabin. Float copies take the move unclipped.
+function dequantize(geo) {
+  for (const name of ['position', 'normal']) {
+    const a = geo.attributes[name];
+    if (!a || a.array instanceof Float32Array) continue;
+    const out = new Float32Array(a.count * a.itemSize);
+    for (let i = 0; i < a.count; i++) {
+      for (let k = 0; k < a.itemSize; k++) out[i * a.itemSize + k] = a.getComponent(i, k);
+    }
+    geo.setAttribute(name, new THREE.BufferAttribute(out, a.itemSize));
+  }
+}
+
 function mergeStaticMeshes(root, skipSet = new Set()) {
   root.updateMatrixWorld(true);
   const rootInv = root.matrixWorld.clone().invert();
@@ -166,6 +181,7 @@ function mergeStaticMeshes(root, skipSet = new Set()) {
       const src = mesh.geometry;
       replacedGeos.add(src);
       const g = mixedIndex && src.index ? src.toNonIndexed() : src.clone();
+      dequantize(g);
       g.applyMatrix4(rel);
       geos.push(g);
     }
