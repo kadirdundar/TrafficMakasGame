@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { followSceneEnvironment } from '../sceneEnvironment.js';
 
 // Carbon fibre bonnet and mirror caps for any car's exterior model (garage, online friends,
 // drone replay). The models have no separate parts for them, so they are found on the model the
@@ -54,7 +55,7 @@ function carbonMaterial(vertexColors) {
   if (!carbonMats.has(vertexColors)) {
     carbonMats.set(
       vertexColors,
-      new THREE.MeshPhysicalMaterial({
+      followSceneEnvironment(new THREE.MeshPhysicalMaterial({
         map: weaveTexture(),
         color: 0xffffff,
         metalness: 0.25,
@@ -64,7 +65,7 @@ function carbonMaterial(vertexColors) {
         envMapIntensity: 0.55,
         vertexColors,
         side: THREE.DoubleSide,
-      })
+      }))
     );
   }
   return carbonMats.get(vertexColors);

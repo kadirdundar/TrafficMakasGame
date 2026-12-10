@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { followSceneEnvironment } from '../sceneEnvironment.js';
 import { makePlateTexture } from '../vehicleModels.js';
 
 // Number plates for any car's exterior model (garage, online friends, drone replay). The models
@@ -153,7 +154,7 @@ export function createPlateMount(group, model, halfLength, cfg, cacheKey) {
       backing.position.z = -0.002;
       const plate = new THREE.Mesh(
         new THREE.PlaneGeometry(PLATE_W, PLATE_H),
-        new THREE.MeshStandardMaterial({ roughness: 0.7, metalness: 0, envMapIntensity: 0.35 })
+        followSceneEnvironment(new THREE.MeshStandardMaterial({ roughness: 0.7, metalness: 0, envMapIntensity: 0.35 }))
       );
       holder.add(backing, plate);
       group.add(holder);

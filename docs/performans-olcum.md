@@ -105,3 +105,29 @@ rastgele olduğu için birkaç çizimlik fark gürültüdür.
 ## Ham sonuçlar
 
 <!-- Her satır: cihaz modeli + commit + kopyalanan JSON -->
+
+### GPU belleği: araç modelleri ve kokpitler (2026-12-10)
+
+threejs skill (r186 referansları) ile yapılan incelemenin yüksek öncelikli maddeleri. Ölçüm: Mac, uygulama
+içi tarayıcı, dev sunucu. WebGL2 `texStorage2D/texImage2D/deleteTexture` çağrıları sayılarak canlı doku
+belleği (mipmap dahil) izlendi. Senaryo: 11 aracın her biri replay aracı olarak 2 tur yüklendi, sonra
+11 aracın kokpiti sırayla açıldı (her adımda dokular `renderer.initTexture` ile GPU'ya yüklendi).
+
+| Adım | Önce: doku MB / sayı | Sonra: doku MB / sayı |
+| --- | --- | --- |
+| Replay 1. tur (11 araç) | 160,8 / 123 | 11,9 / 39 |
+| Replay 2. tur | 331,8 / 212 | 11,9 / 39 |
+| + 11 kokpit | 622,5 / 331 | 46,6 / 55 |
+| Son (ilk araca dönüş) | 622,5 / 331 | 19,8 / 47 |
+
+- Değişen araç modeli sahneden çıkarılıyor ama dokusu/geometrisi silinmiyordu (replay, çevrimiçi
+  arkadaş arabası; geç gelen eski yüklemeler dahil). `loadExterior` artık `dispose()` döndürüyor
+  (`src/disposeObject.js`), tek GLTFLoader paylaşılıyor.
+- Kokpit önbelleği sınırsızdı: artık son 2 kabin tutuluyor, eskisi siliniyor (ayna render target
+  dokusu korunuyor). Garaj telefonda 4 yerine 2 araç tutuyor.
+- `envMapIntensity` r170'te `scene.environment` kullanan malzemelerde yok sayılıyordu (hepsi sahne
+  değerinde, garajda 0,55, yolda 0,85 yansıyordu). `src/sceneEnvironment.js` ile artık malzeme değeri ×
+  sahne değeri: garajda cam 0,55, krom 0,50, jant 0,41, boya 0,44, mat plastik/lastik 0,14.
+- FPS ölçülmedi (tarayıcı paneli gizliyken rAF kısılıyor); değişiklikler kare süresini etkilemiyor,
+  kazanç bellek ve telefonda bellek baskısından gelen takılma/çökme riskinde.
+- Kalan: KTX2 doku sıkıştırma (makinede `toktx` yok), GLB'lere `EXT_texture_webp` uzantısı.

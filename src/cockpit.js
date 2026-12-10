@@ -1,5 +1,9 @@
 import * as THREE from 'three';
 import { DEFAULT_CAR_ID, getCar } from './cars/index.js';
+import { disposeObject3D } from './disposeObject.js';
+
+// 3D cabins kept loaded (see trimCockpitCache)
+const COCKPIT_CACHE_SIZE = 2;
 
 export const AMBIENT_COLORS = {
   cyan: { hex: 0x00f0ff, css: '#00f0ff', name: 'Buz Mavisi' },
@@ -332,7 +336,10 @@ export class CarCockpit {
     }
     this.detachInterior();
     if (this.cockpitCache.has(key)) {
-      this.attachInterior(key, this.cockpitCache.get(key));
+      const interior = this.cockpitCache.get(key);
+      this.cockpitCache.delete(key); // most recently used goes last
+      this.cockpitCache.set(key, interior);
+      this.attachInterior(key, interior);
       return;
     }
 
@@ -349,6 +356,7 @@ export class CarCockpit {
         )
         .then((interior) => {
           this.cockpitCache.set(key, interior);
+          this.trimCockpitCache(key);
           return interior;
         })
         .finally(() => this.pendingInteriors.delete(key));
@@ -359,6 +367,17 @@ export class CarCockpit {
       if (this.carType === key && this.mode === '3d') this.attachInterior(key, interior);
     } catch (err) {
       console.warn(`${key} 3D kokpit yüklenemedi:`, err);
+    }
+  }
+
+  // A cabin's textures take 20-50 MB of GPU memory once decoded: only the last few cabins stay
+  // loaded (going back to the previous car is still instant), the oldest are freed.
+  trimCockpitCache(keepKey) {
+    for (const [key, interior] of this.cockpitCache) {
+      if (this.cockpitCache.size <= COCKPIT_CACHE_SIZE) break;
+      if (key === keepKey || interior === this.interior3d) continue;
+      this.cockpitCache.delete(key);
+      disposeObject3D(interior.group);
     }
   }
 

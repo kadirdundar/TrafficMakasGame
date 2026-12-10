@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { followSceneEnvironment, followsSceneEnvironment } from './sceneEnvironment.js';
 
 // Draws many small meshes that share a material in one draw call.
 //
@@ -313,6 +314,7 @@ export class DrawBatcher {
       let finish = null;
       if (first.tint) {
         material = first.material.clone();
+        if (followsSceneEnvironment(first.material)) followSceneEnvironment(material); // hooks are not cloned
         material.color.set(0xffffff); // each instance brings its own colour
         if (material.isMeshStandardMaterial) {
           finish = new THREE.DataTexture(new Float32Array(group.length * 4), group.length, 1, THREE.RGBAFormat, THREE.FloatType);

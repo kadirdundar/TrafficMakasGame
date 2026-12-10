@@ -165,9 +165,13 @@ export class DroneReplayManager {
     this.loadedPaintHex = paintHex;
     loadCarExterior(cleanId, { paintHex, plainGlass: true })
       .then((model) => {
-        if (this.loadedCarId !== cleanId) return;
+        if (this.loadedCarId !== cleanId) {
+          model.dispose(); // another car was picked while this one loaded
+          return;
+        }
         if (this.playerActiveModel && this.playerActiveModel !== this.playerFallback) {
           this.playerCarGroup.remove(this.playerActiveModel.group);
+          this.playerActiveModel.dispose?.();
         }
         this.playerFallback.group.visible = false;
         this.playerCarGroup.add(model.group);
@@ -200,9 +204,13 @@ export class DroneReplayManager {
     peerSlot.paintHex = paintHex;
     loadCarExterior(cleanId, { paintHex, plainGlass: true })
       .then((model) => {
-        if (peerSlot.loadedCarId !== cleanId) return;
+        if (peerSlot.loadedCarId !== cleanId) {
+          model.dispose();
+          return;
+        }
         if (peerSlot.activeModel && peerSlot.activeModel !== peerSlot.fallback) {
           peerSlot.group.remove(peerSlot.activeModel.group);
+          peerSlot.activeModel.dispose?.();
         }
         peerSlot.fallback.group.visible = false;
         peerSlot.group.add(model.group);

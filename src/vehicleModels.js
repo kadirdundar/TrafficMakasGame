@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { followSceneEnvironment } from './sceneEnvironment.js';
 import { mergeGeometries, toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 
@@ -183,12 +184,12 @@ function shared() {
 
   SHARED = {
     // Dark tinted glass; also used for piano-black grilles, light housings & black roofs
-    glass: new THREE.MeshStandardMaterial({
+    glass: followSceneEnvironment(new THREE.MeshStandardMaterial({
       color: 0x0b0f16,
       roughness: 0.07,
       metalness: 0.75,
       envMapIntensity: 1.3,
-    }),
+    })),
     // Converted + procedural car trim / tyres and chrome / rims share vertex-coloured materials
     modelTrim: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72, metalness: 0.08 }),
     modelMetal: addWheelSpin(
@@ -1170,7 +1171,7 @@ function addBlinkerHalo(blinker, haloGeo) {
 // Per-car paint (colour is synced in multiplayer). No clear-coat layer: it is one of the most
 // expensive lighting terms and there can be 24 cars on screen.
 function createPaintMaterial(paintHex) {
-  const mat = new THREE.MeshStandardMaterial({ envMapIntensity: 1.15 });
+  const mat = followSceneEnvironment(new THREE.MeshStandardMaterial({ envMapIntensity: 1.15 }));
   applyPaint(mat, paintHex);
   return mat;
 }
@@ -1306,12 +1307,12 @@ export function createLuxurySedan({ paintHex = 0xd6182c, metalness = 0.82, rough
   const m = shared();
   const geo = getStyleGeometry(LUXURY_SPEC, 'luxury', false, 'multi');
 
-  const bodyMat = new THREE.MeshStandardMaterial({
+  const bodyMat = followSceneEnvironment(new THREE.MeshStandardMaterial({
     color: paintHex,
     metalness,
     roughness,
     envMapIntensity: 1.2,
-  });
+  }));
   const wheelSpin = { value: 0 };
   const chromeMat = addWheelSpin(
     new THREE.MeshStandardMaterial({ color: 0xe6ebf1, roughness: 0.12, metalness: 1.0 }),

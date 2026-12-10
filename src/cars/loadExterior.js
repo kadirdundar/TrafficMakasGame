@@ -10,12 +10,14 @@ import { createPaintFinish } from './finish.js';
 import { createWindowTint } from './tint.js';
 import { createCarbonParts } from './carbon.js';
 import { createNeonGlow } from './neon.js';
+import { followSceneEnvironment } from '../sceneEnvironment.js';
+import { disposeObject3D } from '../disposeObject.js';
 import { DEFAULT_PLATE, neonColorHex, rimColorHex, tintShade } from '../progression/config.js';
 
 // Exterior car model for the garage turntable and online friends, driven by a car's `exterior`
 // config (src/cars/<id>/car.js, fields in src/cars/README.md). Returns
 // { group, bodyMat, setLights({ night, braking, highBeam }), setParts(parts),
-// rollWheels(distM) } with parts as in
+// rollWheels(distM), dispose() } with parts as in
 // src/progression/profile.js → parts(); the garage recolours bodyMat. setSpoiler(id),
 // setRimColor(hex), setPlate(text), setFinish(id), setCarbon({ hood, mirrors }), setTint(shade)
 // and setNeon(hex) fit one part directly (preview pages).
@@ -64,8 +66,10 @@ function haloAnchor(def, boxes, front) {
 // `plainGlass`: for a car on the road. Glass that refracts what is behind it (a material with
 // transmission, as some models have) makes three.js draw the whole scene once more every frame
 // for that one car; it becomes ordinary see-through glass instead. The garage keeps the real thing.
+let loader = null;
+
 export async function loadExterior(cfg, { paintHex = 0xd6182c, plainGlass = false } = {}) {
-  const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+  loader ??= new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
   const gltf = await loader.loadAsync(cfg.url);
   const model = gltf.scene;
 
@@ -85,7 +89,7 @@ export async function loadExterior(cfg, { paintHex = 0xd6182c, plainGlass = fals
 
   // Factory paint: a solid colour under a glossy clear coat (the garage's metallic, matte and
   // pearl finishes are set over it, src/cars/finish.js)
-  const bodyMat = new THREE.MeshPhysicalMaterial({
+  const bodyMat = followSceneEnvironment(new THREE.MeshPhysicalMaterial({
     color: paintHex,
     metalness: cfg.metalness ?? 0.15,
     roughness: cfg.roughness ?? 0.48,
@@ -93,14 +97,14 @@ export async function loadExterior(cfg, { paintHex = 0xd6182c, plainGlass = fals
     clearcoatRoughness: cfg.clearcoatRoughness ?? 0.1,
     envMapIntensity: cfg.envMapIntensity ?? 0.8,
     side: THREE.DoubleSide,
-  });
+  }));
   const paintName = cfg.paintMaterial || 'paint';
 
   const lampMats = { head: [], tail: [] };
   const boxes = { head: new THREE.Box3(), tail: new THREE.Box3() };
   model.traverse((o) => {
     if (!o.isMesh) return;
-    const mat = o.material;
+    const mat = followSceneEnvironment(o.material);
     const name = mat?.name || '';
     if (plainGlass && mat?.transmission > 0) {
       mat.transmission = 0;
@@ -216,6 +220,8 @@ export async function loadExterior(cfg, { paintHex = 0xd6182c, plainGlass = fals
     setNeon: neon.setColor,
     // Turns the wheels by the distance driven (m along the road)
     rollWheels: setRimColor.rollWheels,
+    // Frees the model's GPU memory (geometry, materials, textures) once it is off the scene
+    dispose: () => disposeObject3D(group),
     // Parts the player fitted in the garage (ids from src/progression/config.js → PARTS) and
     // the plate's text
     setParts({

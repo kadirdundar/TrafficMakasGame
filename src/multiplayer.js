@@ -260,6 +260,10 @@ export class MultiplayerManager {
       },
       swapModel(model) {
         fallback.group.visible = false;
+        if (peerCar.active !== fallback) {
+          group.remove(peerCar.active.group);
+          peerCar.active.dispose?.(); // the friend switched cars
+        }
         group.add(model.group);
         peerCar.active = model;
         model.setLights(peerCar.lights);
@@ -274,6 +278,11 @@ export class MultiplayerManager {
       },
       rollWheels(distM) {
         peerCar.active.rollWheels?.(distM);
+      },
+      // The loaded model's GPU memory. The stand-in sedan is left alone: its geometry and most of
+      // its materials are shared with traffic, and the rest hold no textures.
+      dispose() {
+        if (peerCar.active !== fallback) peerCar.active.dispose?.();
       },
       setPaint(paintHex) {
         peerCar.paintHex = paintHex;
@@ -297,6 +306,8 @@ export class MultiplayerManager {
           if (model.bodyMat && Number.isFinite(paintHex)) {
             model.bodyMat.color.setHex(paintHex);
           }
+        } else {
+          model.dispose(); // the friend left while their car was loading
         }
       })
       .catch((err) => {
@@ -357,6 +368,7 @@ export class MultiplayerManager {
     player.removed = true;
     this.players.delete(id);
     this.scene.remove(player.car.group);
+    player.car.dispose();
     player.fire?.dispose();
     player.badge.texture.dispose();
     player.badge.spriteMat.dispose();

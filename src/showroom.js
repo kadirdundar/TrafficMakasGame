@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { followSceneEnvironment } from './sceneEnvironment.js';
 import { FrameCap } from './frameCap.js';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { DEFAULT_CAR_ID, loadCarExterior } from './cars/index.js';
@@ -24,21 +25,10 @@ const VIEWS = {
 };
 
 const AUTO_ROTATE_RESUME_MS = 4500;
-// Garage cars kept in memory (GPU included) so going back to one is instant
-const CAR_CACHE_SIZE = 4;
-
-// Frees a garage car's GPU memory. Materials and textures it shares with other cars (carbon,
-// plates) are only released, not destroyed: three.js uploads them again when next drawn.
-function disposeCar(car) {
-  car.group.traverse((o) => {
-    o.geometry?.dispose();
-    [o.material].flat().forEach((m) => {
-      if (!m) return;
-      Object.values(m).forEach((v) => v?.isTexture && v.dispose());
-      m.dispose();
-    });
-  });
-}
+// Garage cars kept in memory (GPU included) so going back to one is instant. A car's textures
+// take 20-80 MB of GPU memory once decoded, so a phone keeps fewer.
+const CAR_CACHE_SIZE = globalThis.matchMedia?.('(pointer: coarse)').matches ? 2 : 4;
+const disposeCar = (car) => car.dispose();
 const easeInOutCubic = (t) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
 
 function canvasTexture(size, draw) {
@@ -198,7 +188,7 @@ export class A8Showroom {
     floorAlpha.colorSpace = THREE.NoColorSpace;
     const floor = new THREE.Mesh(
       new THREE.CircleGeometry(14, 72),
-      new THREE.MeshStandardMaterial({
+      followSceneEnvironment(new THREE.MeshStandardMaterial({
         color: 0x161e2c,
         roughness: 0.92,
         metalness: 0.05,
@@ -206,7 +196,7 @@ export class A8Showroom {
         transparent: true,
         alphaMap: floorAlpha,
         depthWrite: false,
-      })
+      }))
     );
     floor.rotation.x = -Math.PI / 2;
     floor.position.y = -0.001;
