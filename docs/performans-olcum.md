@@ -156,3 +156,22 @@ Araç başına GPU doku belleği (Mac, BC7; iPhone'un ASTC 4x4'ü aynı 8 bit/pi
 - Kalıcı yükleyici: `src/gltfLoader.js` (Basis dönüştürücü `public/basis/`, three güncellenince yeniden
   kopyalanmalı). Yeni dönüşümler (`npm run car:convert`) KTX2 üretir; eski GLB'ler `npm run car:ktx2`.
 - GLB'lerde kalan WebP dokular artık `EXT_texture_webp` uzantısıyla yazılıyor (geçerli glTF).
+
+### Orta öncelikli düzeltmeler (2026-12-10)
+
+Ölçüm: Mac, uygulama içi tarayıcı, dev sunucu; aynı betik eski ve yeni kodla.
+
+| Ne | Önce | Sonra |
+| --- | --- | --- |
+| Gece → gündüz geçişinde üretilen ortam dokusu (her biri bir PMREM geçişi) | 9 (+ ortada aynısı yeniden) | 4 |
+| Geçişte `scene.environment` değişimi (her biri tüm malzemelerde program kontrolü) | 11 | 5 |
+| Geçişin ortasında yeni `FogExp2` nesnesi (sisli tüm malzemelerde program kontrolü) | var | yok (yerinde renk/yoğunluk) |
+| 10 sn'lik highlight klibi kaydı (600 kare, sürüş sırasında) | 0,89 ms, ~3.700 yeni nesne | 0,41 ms, ilk dolumdan sonra 0 yeni nesne |
+| Sürüşte gelen arkadaş/replay aracı: gösterilmeden önce hazır shader | 0/38 malzeme (ilk kare derler) | 34/38 (kalanlar sonradan takılan plaka vb.) |
+
+- MSAA artık güç moduna değil ekrana göre: 2x ve üstü ekranda kapalı. Önce tasarruf modunda açılıp
+  normale geçen 2x telefon MSAA ile 2x çözünürlükte çiziyordu.
+- Trafiğin şerit değiştirme olasılığı saniye başına (1,2/sn); önce kare başına %2'ydi, 30 FPS'te ve
+  çevrimiçi 50 ms adımlarda yarıya düşüyordu.
+- `roadMat` ve zemin rengindeki gereksiz `needsUpdate` kaldırıldı; geçişteki `sunBlend` nesnesi her
+  karede yeniden oluşturulmuyor.

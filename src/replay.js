@@ -13,6 +13,74 @@ export const DRONE_ANGLES = [
   { key: 'cinematic', label: '🎬 Sinematik Dinamik' },
 ];
 
+// One recorded frame, every array allocated up front (the ring and the clip buffers reuse them)
+function createFrame(maxTraffic, maxPeers) {
+  return {
+    time: 0,
+    dt: 0.016,
+    worldDistM: 0,
+    scrollOffset: 0,
+    roadMode: 'highway',
+    weatherKey: 'night',
+    // Local player state
+    px: 0,
+    speedKmh: 0,
+    rpm: 1000,
+    gear: 3,
+    throttle: 0,
+    headingAngle: 0,
+    bodyRoll: 0,
+    bodyPitch: 0,
+    highBeam: false,
+    braking: false,
+    carId: 'audi-a8',
+    paintSlot: 0,
+    parts: {},
+    score: 0,
+    combo: 1.0,
+    // Traffic flat typed arrays: [x, z, yaw, active(0/1), braking(0/1), blinker(-1/0/1), colorHex]
+    tX: new Float32Array(maxTraffic),
+    tZ: new Float32Array(maxTraffic),
+    tYaw: new Float32Array(maxTraffic),
+    tFlags: new Int8Array(maxTraffic), // bit 0: active, bit 1: braking, bits 2-3: blinker (-1,0,1)
+    tColor: new Int32Array(maxTraffic),
+    // Online peers (only close tandem/chase peers recorded)
+    peerCount: 0,
+    peers: Array.from({ length: maxPeers }, () => ({
+      id: '',
+      name: '',
+      slot: 1,
+      carModel: 'audi-a8',
+      parts: {},
+      x: 0,
+      relZ: 0,
+      speedKmh: 0,
+      headingAngle: 0,
+      bodyRoll: 0,
+      highBeam: false,
+      braking: false,
+      combo: 1.0,
+    })),
+    // Event popup triggered on this frame (if any)
+    eventText: '',
+    eventStyle: '',
+  };
+}
+
+// Copies a ring frame into a clip buffer's frame (made by createFrame, `peers` emptied and the
+// pre-made peer objects kept in `peerSlots`). Like cloneFrame, without allocating.
+const FRAME_SCALARS = ['time', 'dt', 'worldDistM', 'scrollOffset', 'roadMode', 'weatherKey', 'px', 'speedKmh', 'rpm', 'gear', 'throttle', 'headingAngle', 'bodyRoll', 'bodyPitch', 'highBeam', 'braking', 'carId', 'paintSlot', 'parts', 'score', 'combo', 'peerCount', 'eventText', 'eventStyle'];
+function copyFrame(dst, src) {
+  for (const k of FRAME_SCALARS) dst[k] = src[k];
+  dst.tX.set(src.tX);
+  dst.tZ.set(src.tZ);
+  dst.tYaw.set(src.tYaw);
+  dst.tFlags.set(src.tFlags);
+  dst.tColor.set(src.tColor);
+  dst.peers.length = 0;
+  for (let i = 0; i < src.peerCount; i++) dst.peers.push(Object.assign(dst.peerSlots[i], src.peers[i]));
+}
+
 export class DroneReplayManager {
   constructor(scene, renderer, world, traffic, multiplayer, sound, callbacks = {}) {
     this.scene = scene;
@@ -31,57 +99,14 @@ export class DroneReplayManager {
 
     this.ring = new Array(BUFFER_SIZE);
     for (let i = 0; i < BUFFER_SIZE; i++) {
-      this.ring[i] = {
-        time: 0,
-        dt: 0.016,
-        worldDistM: 0,
-        scrollOffset: 0,
-        roadMode: 'highway',
-        weatherKey: 'night',
-        // Local player state
-        px: 0,
-        speedKmh: 0,
-        rpm: 1000,
-        gear: 3,
-        throttle: 0,
-        headingAngle: 0,
-        bodyRoll: 0,
-        bodyPitch: 0,
-        highBeam: false,
-        braking: false,
-        carId: 'audi-a8',
-        paintSlot: 0,
-        parts: {},
-        score: 0,
-        combo: 1.0,
-        // Traffic flat typed arrays: [x, z, yaw, active(0/1), braking(0/1), blinker(-1/0/1), colorHex]
-        tX: new Float32Array(maxTraffic),
-        tZ: new Float32Array(maxTraffic),
-        tYaw: new Float32Array(maxTraffic),
-        tFlags: new Int8Array(maxTraffic), // bit 0: active, bit 1: braking, bits 2-3: blinker (-1,0,1)
-        tColor: new Int32Array(maxTraffic),
-        // Online peers (only close tandem/chase peers recorded)
-        peerCount: 0,
-        peers: Array.from({ length: maxPeers }, () => ({
-          id: '',
-          name: '',
-          slot: 1,
-          carModel: 'audi-a8',
-          parts: {},
-          x: 0,
-          relZ: 0,
-          speedKmh: 0,
-          headingAngle: 0,
-          bodyRoll: 0,
-          highBeam: false,
-          braking: false,
-          combo: 1.0,
-        })),
-        // Event popup triggered on this frame (if any)
-        eventText: '',
-        eventStyle: '',
-      };
+      this.ring[i] = createFrame(maxTraffic, maxPeers);
     }
+
+    // Two clip buffers for saved highlights (commitPendingCapture), filled in turn
+    this.clipPools = [
+      { frames: [], store: [] },
+      { frames: [], store: [] },
+    ];
 
     this.writeIdx = 0;
     this.frameCount = 0;
@@ -164,7 +189,8 @@ export class DroneReplayManager {
     this.loadedCarId = cleanId;
     this.loadedPaintHex = paintHex;
     loadCarExterior(cleanId, { paintHex, plainGlass: true })
-      .then((model) => {
+      .then(async (model) => {
+        await this.callbacks.warmModel?.(model.group); // shaders built before it is shown
         if (this.loadedCarId !== cleanId) {
           model.dispose(); // another car was picked while this one loaded
           return;
@@ -203,7 +229,8 @@ export class DroneReplayManager {
     peerSlot.loadedCarId = cleanId;
     peerSlot.paintHex = paintHex;
     loadCarExterior(cleanId, { paintHex, plainGlass: true })
-      .then((model) => {
+      .then(async (model) => {
+        await this.callbacks.warmModel?.(model.group);
         if (peerSlot.loadedCarId !== cleanId) {
           model.dispose();
           return;
@@ -439,7 +466,10 @@ export class DroneReplayManager {
     this.pendingCapture = null;
     if (!cap || this.frameCount < 30) return;
 
-    const frames = this.extractRecentFrames(MAX_DURATION_SEC);
+    // Copied into whichever of the two clip buffers the current best clip is not using: saving a
+    // highlight mid-drive allocates nothing (a fresh copy was ~3,700 objects at once)
+    const pool = this.clipPools.find((p) => p.frames !== this.bestClip?.frames);
+    const frames = this.extractRecentFramesInto(pool, MAX_DURATION_SEC);
     if (frames.length < 20) return;
 
     // In online mode, if the user specifically wants dual-car chase moments, verify the clip has tandem frames
@@ -455,6 +485,29 @@ export class DroneReplayManager {
       createdAt: Date.now(),
     };
     this.callbacks.onClipAvailable?.(this.bestClip);
+  }
+
+  // extractRecentFrames into a reused clip buffer ({ frames, store }): the frames are copied into
+  // objects kept in `store`, so it allocates only the first time a buffer grows
+  extractRecentFramesInto(pool, maxSeconds = MAX_DURATION_SEC) {
+    pool.frames.length = 0;
+    if (this.frameCount === 0) return pool.frames;
+    const newestIdx = (this.writeIdx - 1 + BUFFER_SIZE) % BUFFER_SIZE;
+    const minTime = this.ring[newestIdx].time - maxSeconds;
+    let n = 0;
+    while (n < this.frameCount && this.ring[(newestIdx - n + BUFFER_SIZE) % BUFFER_SIZE].time >= minTime) n++;
+    for (let k = 0; k < n; k++) {
+      const src = this.ring[(newestIdx - (n - 1 - k) + BUFFER_SIZE) % BUFFER_SIZE];
+      let dst = pool.store[k];
+      if (!dst) {
+        dst = pool.store[k] = createFrame(this.maxTraffic, this.maxPeers);
+        dst.peerSlots = dst.peers;
+        dst.peers = [];
+      }
+      copyFrame(dst, src);
+      pool.frames.push(dst);
+    }
+    return pool.frames;
   }
 
   extractRecentFrames(maxSeconds = MAX_DURATION_SEC) {

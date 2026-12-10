@@ -67,11 +67,12 @@ class OtobanMakasGame {
       savedPower = localStorage.getItem(POWER_MODE_KEY);
     } catch (_) {}
     this.powerMode = POWER_MODES[savedPower] ? savedPower : 'normal';
-    // Multisampling only where pixels are big enough for jagged edges to show: on a 2x screen at
-    // full scale the edges are already fine, and MSAA there is a large share of the GPU's work
-    const startRatio = Math.min(window.devicePixelRatio || 1, POWER_MODES[this.powerMode].pixelRatio);
+    // Multisampling only where pixels are big enough for jagged edges to show: on a 2x screen the
+    // edges are already fine, and MSAA there is a large share of the GPU's work. Decided by the
+    // screen, not the power mode: it is fixed for the renderer's life, and the mode can change
+    // later (a 2x phone switched from saver to normal would otherwise draw at 2x with MSAA).
     this.renderer = new THREE.WebGLRenderer({
-      antialias: startRatio < 2,
+      antialias: (window.devicePixelRatio || 1) < 2,
       powerPreference: 'high-performance',
     });
     this.frameCap = new FrameCap(POWER_MODES[this.powerMode].fps);
@@ -138,6 +139,7 @@ class OtobanMakasGame {
       },
     });
     this.multiplayer = new MultiplayerManager(this.scene, this.traffic, {
+      warmModel: (object) => this.warmModel(object),
       onStatusChange: (status) => this.menuUI.syncMultiplayerUI(status),
       onMatchReady: ({ remoteName, slot }) => {
         // Automatically launch everyone onto the highway side-by-side, one lane per slot
@@ -194,6 +196,7 @@ class OtobanMakasGame {
       this.multiplayer,
       this.sound,
       {
+        warmModel: (object) => this.warmModel(object),
         onClipAvailable: () => this.hud.syncDroneReplayButton(),
         onFrameUpdate: (info) => this.hud.updateDroneReplayHUD(info),
         onVideoStatus: (status) => this.hud.syncDroneVideoStatus(status),
@@ -570,6 +573,28 @@ class OtobanMakasGame {
         if (--this.warmsPending === 0 && this.paused) this.coveredRenderDue = true;
       });
     return this.warmQueue;
+  }
+
+  // A car model that arrives while driving (a friend's, a replay's): its textures are uploaded
+  // and its shaders built in the background, for the screen and the mirror, before it is shown.
+  // Otherwise its first frame stalls while they compile.
+  async warmModel(object) {
+    const textures = new Set();
+    object.traverse((o) => {
+      [o.material].flat().forEach((m) => m && Object.values(m).forEach((v) => v?.isTexture && textures.add(v)));
+    });
+    let n = 0;
+    for (const texture of textures) {
+      if (texture.isRenderTargetTexture) continue;
+      this.renderer.initTexture(texture);
+      if (++n % 4 === 0) await new Promise((resolve) => setTimeout(resolve));
+    }
+    try {
+      await this.renderer.compileAsync(object, this.camera, this.scene);
+      await this.cockpit.compileRearMirrorAsync(object, this.scene);
+    } catch (err) {
+      console.warn('Araç gölgelendiricileri önceden derlenemedi', err); // the first frame does it
+    }
   }
 
   async warmCoveredRoadNow() {

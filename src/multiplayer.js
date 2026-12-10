@@ -300,7 +300,8 @@ export class MultiplayerManager {
   loadPeerModel(player) {
     const paintHex = player.style?.paint ?? paintHexOf(player.paintSlot);
     loadCarExterior(player.carModel, { paintHex, plainGlass: true })
-      .then((model) => {
+      .then(async (model) => {
+        await this.callbacks.warmModel?.(model.group); // shaders built before it is shown
         if (!player.removed) {
           player.car.swapModel(model);
           if (model.bodyMat && Number.isFinite(paintHex)) {

@@ -6,6 +6,8 @@ export const MIRROR_SKIP_LAYER = 1;
 
 // Emissive strength of the road at preset.lampPool = 1 (the street lamps' even glow on the asphalt)
 const LAMP_GLOW = 1.0;
+// Day/night fade: reflection steps from one weather's environment to the next (setBlendEnvironment)
+const BLEND_STEPS = 5;
 
 export const WEATHER_PRESETS = {
   night: {
@@ -1551,7 +1553,6 @@ export class HighwayWorld {
       } else {
         this.groundMesh.material.color.setHex(0x0f2414);
       }
-      this.groundMesh.material.needsUpdate = true;
     }
     if (this.trackHillMat) {
       this.trackHillMat.color.setHex(w === 'day' ? 0x19421e : w === 'sunset' ? 0x1c3219 : 0x0b1c10);
@@ -2375,12 +2376,14 @@ export class HighwayWorld {
     }
   }
 
-  applyWeather(key) {
+  // `midFade`: called half way through a day/night fade (blendWeather), whose blended
+  // reflections carry on instead of being dropped and built again
+  applyWeather(key, { midFade = false } = {}) {
     const preset = WEATHER_PRESETS[key] || WEATHER_PRESETS.night;
     this.weatherKey = preset.key;
     this.lightTarget = null; // a day/night fade's in-between light (blendWeather)
     this.sunBlend = null;
-    if (this.blendEnvKey) {
+    if (this.blendEnvKey && !midFade) {
       this.environments[this.blendEnvKey]?.dispose();
       delete this.environments[this.blendEnvKey];
       this.blendEnvKey = null;
@@ -2389,9 +2392,17 @@ export class HighwayWorld {
     // 0 day … 1 night: how far the lamps are lit (part way during a day/night fade)
     this.nightLevel = preset.streetlightsOn ? 1 : 0;
 
-    this.scene.background = new THREE.Color(preset.skyColor);
-    this.scene.fog = new THREE.FogExp2(preset.fogColor, preset.fogDensity);
-    this.setEnvironment(preset.key);
+    // Recoloured in place: a new fog object makes every fogged material look up its shader
+    // program again (and the day/night fade calls this half way through, while driving)
+    if (this.scene.background?.isColor) this.scene.background.setHex(preset.skyColor);
+    else this.scene.background = new THREE.Color(preset.skyColor);
+    if (this.scene.fog?.isFogExp2) {
+      this.scene.fog.color.setHex(preset.fogColor);
+      this.scene.fog.density = preset.fogDensity;
+    } else {
+      this.scene.fog = new THREE.FogExp2(preset.fogColor, preset.fogDensity);
+    }
+    if (!(midFade && this.blendEnvKey)) this.setEnvironment(preset.key);
 
     this.ambientLight.color.setHex(preset.ambientColor);
     this.ambientLight.intensity = preset.ambientIntensity;
@@ -2408,7 +2419,6 @@ export class HighwayWorld {
     if (this.roadMat) {
       this.roadMat.roughness = preset.roadRoughness;
       this.roadMat.metalness = preset.roadMetalness;
-      this.roadMat.needsUpdate = true;
     }
 
     this.lampFixtures.forEach((mat) => {
@@ -2439,7 +2449,7 @@ export class HighwayWorld {
     const a = WEATHER_PRESETS[fromKey];
     const b = WEATHER_PRESETS[toKey];
     const key = t < 0.5 ? fromKey : toKey;
-    if (this.weatherKey !== key) this.applyWeather(key);
+    if (this.weatherKey !== key) this.applyWeather(key, { midFade: true });
     const lerp = THREE.MathUtils.lerp;
     const mix = (target, x, y) => target.setHex(x).lerp(this._blendTmp.setHex(y), t);
     this._blendTmp ??= new THREE.Color();
@@ -2470,15 +2480,21 @@ export class HighwayWorld {
     const mid = THREE.MathUtils.smoothstep(t, 0.3, 0.7);
     this.nightLevel = lerp(lit(a), lit(b), mid);
     this.lampFixtures.forEach((mat) => mat.color.setHex(0x64748b).lerp(this._blendTmp.setHex(0xffdf99), this.nightLevel));
-    this.sunBlend = { from: fromKey, to: toKey, t };
+    // Where the sun stands through the fade (physics.js → updateShadowSun); one object, reused
+    const sb = (this._sunBlend ??= { from: '', to: '', t: 0 });
+    sb.from = fromKey;
+    sb.to = toKey;
+    sb.t = t;
+    this.sunBlend = sb;
     this.setBlendEnvironment(fromKey, toKey, t);
   }
 
-  // Reflections fade from one weather's environment to the next in tenths: each step is a
-  // new texture (the renderer prefilters a texture once, so one canvas can't just be redrawn)
+  // Reflections fade from one weather's environment to the next in BLEND_STEPS steps: each step
+  // is a new texture (the renderer prefilters a texture once, so one canvas can't just be
+  // redrawn). Each costs a prefilter pass and every lit material a program look-up, while driving.
   setBlendEnvironment(fromKey, toKey, t) {
-    const step = Math.round(t * 10);
-    if (step <= 0 || step >= 10) {
+    const step = Math.round(t * BLEND_STEPS);
+    if (step <= 0 || step >= BLEND_STEPS) {
       if (this.blendEnvKey) {
         const blendTex = this.environments[this.blendEnvKey];
         if (this.environmentKey === this.blendEnvKey) this.setEnvironment(this.weatherKey);
@@ -2497,7 +2513,7 @@ export class HighwayWorld {
     canvas.height = a.height;
     const ctx = canvas.getContext('2d');
     ctx.drawImage(a, 0, 0);
-    ctx.globalAlpha = step / 10;
+    ctx.globalAlpha = step / BLEND_STEPS;
     ctx.drawImage(b, 0, 0);
     const tex = new THREE.CanvasTexture(canvas);
     tex.mapping = THREE.EquirectangularReflectionMapping;

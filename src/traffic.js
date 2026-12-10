@@ -17,6 +17,9 @@ const LANE_CHANGE_SIGNAL_SEC = 2.0;
 // Flowing traffic: how often (per second) a car in one of the two left lanes with a clear road
 // ahead moves back over to the right
 const KEEP_RIGHT_PER_SEC = 0.12;
+// Chance per second that a car stuck behind a slower one tries another lane (it was 0.02 per
+// frame: the same at 60 FPS, but half as often at 30 FPS or in the 50 ms online catch-up steps)
+const LANE_CHANGE_PER_SEC = 1.2;
 const YIELD_SIGNAL_SEC = 1.0;
 // How far a driver keeps to the far side of the lane when giving room to a car alongside
 const ROOM_OFFSET_M = 0.45;
@@ -781,7 +784,7 @@ export class TrafficManager {
             car.lane === car.targetLane &&
             car.pendingLane < 0 &&
             nowSec > car.holdLaneUntil &&
-            Math.random() < 0.02
+            Math.random() < dt * LANE_CHANGE_PER_SEC
           ) {
             const tryLeft = car.lane - 1;
             const tryRight = car.lane + 1;
