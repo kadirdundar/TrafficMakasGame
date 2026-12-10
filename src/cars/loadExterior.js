@@ -1,6 +1,4 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { createGlowMaterial } from '../vehicleModels.js';
 import { createSpoilerMount } from './spoiler.js';
@@ -12,6 +10,7 @@ import { createCarbonParts } from './carbon.js';
 import { createNeonGlow } from './neon.js';
 import { followSceneEnvironment } from '../sceneEnvironment.js';
 import { disposeObject3D } from '../disposeObject.js';
+import { gltfLoader } from '../gltfLoader.js';
 import { DEFAULT_PLATE, neonColorHex, rimColorHex, tintShade } from '../progression/config.js';
 
 // Exterior car model for the garage turntable and online friends, driven by a car's `exterior`
@@ -66,11 +65,8 @@ function haloAnchor(def, boxes, front) {
 // `plainGlass`: for a car on the road. Glass that refracts what is behind it (a material with
 // transmission, as some models have) makes three.js draw the whole scene once more every frame
 // for that one car; it becomes ordinary see-through glass instead. The garage keeps the real thing.
-let loader = null;
-
 export async function loadExterior(cfg, { paintHex = 0xd6182c, plainGlass = false } = {}) {
-  loader ??= new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
-  const gltf = await loader.loadAsync(cfg.url);
+  const gltf = await gltfLoader().loadAsync(cfg.url);
   const model = gltf.scene;
 
   // Normalize: length along Z, wheels on the ground, centred (front stays at -Z)

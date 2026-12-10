@@ -93,6 +93,9 @@ export default {
     // Body panels seen only at the edges of the view
     textureSizes: [[/body1|hood1|bodykit/, 512], [/interior1|plast1|InteriorA/, 512, ['metallicRoughness', 'normal']]],
     webpQuality: 90,
+    // The door cards' atlas is drawn under the redrawn lock buttons (car.js → atlasPatches):
+    // a canvas cannot read a KTX2 texture, so it stays WebP
+    keepDrawable: ['Object_86', 'Object_93'],
     compress: true,
   },
 };

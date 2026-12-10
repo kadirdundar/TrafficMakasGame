@@ -23,6 +23,7 @@ import { isNewVersionEnabled } from './progression/flag.js';
 import { GarageProgressUI } from './progression/garageUI.js';
 import { DailyGoals } from './progression/daily.js';
 import { DailyGoalsUI } from './progression/dailyUI.js';
+import { useRendererForTextures } from './textureRenderer.js';
 import { FirstDriveCoach, coachDone } from './tutorial.js';
 import { MenuMusicPlayer } from './menuMusic.js';
 import { PerfProbe } from './perfProbe.js';
@@ -77,6 +78,7 @@ class OtobanMakasGame {
     this.maxPixelRatio = Math.min(window.devicePixelRatio || 1, POWER_MODES[this.powerMode].pixelRatio);
     this.pixelRatio = this.startPixelRatio();
     this.renderer.setPixelRatio(this.pixelRatio);
+    useRendererForTextures(this.renderer); // formats for the car models' KTX2 textures (src/gltfLoader.js)
     this.renderer.info.autoReset = false; // count draw calls of both passes (mirror + main)
     // CSS keeps the canvas full-screen (style.css); only its drawing buffer follows the size
     this.renderer.setSize(window.innerWidth, window.innerHeight, false);

@@ -11,7 +11,8 @@
     "car:new": "node tools/new-car.mjs",
     "car:inspect": "node tools/inspect-glb.mjs",
     "car:convert": "node tools/convert-car.mjs",
-    "car:traffic": "node tools/convert-traffic.mjs"
+    "car:traffic": "node tools/convert-traffic.mjs",
+    "car:ktx2": "node tools/ktx2-models.mjs"
   },
   "dependencies": {
     "peerjs": "^1.5.5",

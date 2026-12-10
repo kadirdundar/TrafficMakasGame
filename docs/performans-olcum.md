@@ -130,4 +130,29 @@ belleği (mipmap dahil) izlendi. Senaryo: 11 aracın her biri replay aracı olar
   sahne değeri: garajda cam 0,55, krom 0,50, jant 0,41, boya 0,44, mat plastik/lastik 0,14.
 - FPS ölçülmedi (tarayıcı paneli gizliyken rAF kısılıyor); değişiklikler kare süresini etkilemiyor,
   kazanç bellek ve telefonda bellek baskısından gelen takılma/çökme riskinde.
-- Kalan: KTX2 doku sıkıştırma (makinede `toktx` yok), GLB'lere `EXT_texture_webp` uzantısı.
+
+### KTX2 dokular (2026-12-10)
+
+Araç GLB'lerindeki dokular WebP'den KTX2'ye (Basis Universal) çevrildi: GPU'da sıkıştırılmış kalıyor
+(iPhone'da ASTC, masaüstünde BC7, Android'de ETC2). Renk ve ORM dokuları ETC1S, normal map'ler UASTC.
+Araç başına GPU doku belleği (Mac, BC7; iPhone'un ASTC 4x4'ü aynı 8 bit/piksel):
+
+| Araç | Dış model WebP → KTX2 (MB) | Kokpit WebP → KTX2 (MB) |
+| --- | --- | --- |
+| m4 | 70,8 → 17,7 | 32,4 → 16,1 (kapı atlası WebP kaldı) |
+| amg-gt | 33,0 → 8,3 | 11,5 → 2,9 |
+| corolla | 26,7 → 6,7 | 41,0 → 10,3 |
+| passat-b5 | 16,0 → 4,0 | 11,8 → 3,0 |
+| porsche-911 | 11,5 → 3,6 | 5,5 → 1,5 |
+| portofino | 5,7 → 1,4 | 22,8 → 5,7 |
+| a8 | 2,7 → 0,7 | 18,7 → 4,7 |
+| c-class | 5,3 → 1,3 | 14,4 → 3,6 |
+| **11 aracın toplamı** | **176,4 → 44,8** | **175,4 → 52,1** |
+
+- Kalite: 188 dokunun her biri eski WebP ile piksel piksel karşılaştırıldı (PSNR, RGB): medyan 39,8 dB,
+  en kötü 27,6 dB (c-class kokpit), 4 doku 30 dB altında.
+- İndirme boyutu arttı: `public/models` 19 → 24 MB (UASTC normal map'ler büyük). Telefonda bellek
+  kazancı bunun karşılığı.
+- Kalıcı yükleyici: `src/gltfLoader.js` (Basis dönüştürücü `public/basis/`, three güncellenince yeniden
+  kopyalanmalı). Yeni dönüşümler (`npm run car:convert`) KTX2 üretir; eski GLB'ler `npm run car:ktx2`.
+- GLB'lerde kalan WebP dokular artık `EXT_texture_webp` uzantısıyla yazılıyor (geçerli glTF).

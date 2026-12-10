@@ -1,6 +1,5 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
+import { gltfLoader } from './gltfLoader.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { applyFinish, patchCabinMaterial, resolveFinish } from './cabinFinish.js';
 import { applyAtlasPatch, applyPieceMaterial } from './cockpitDecals.js';
@@ -208,8 +207,7 @@ export async function loadCockpit3D({ carType, eyeAnchor, mirrorTexture, paintSc
   if (!car.cockpit) throw new Error(`${key}: car.js içinde cockpit ayarı yok`);
   const cfg = { ...COCKPIT_DEFAULTS, ...car.cockpit };
 
-  const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
-  const gltf = await loader.loadAsync(cfg.modelUrl);
+  const gltf = await gltfLoader().loadAsync(cfg.modelUrl);
   const model = gltf.scene;
 
   // Put the model's driver eye point exactly on the camera's preset position

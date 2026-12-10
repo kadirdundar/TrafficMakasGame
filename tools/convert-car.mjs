@@ -22,6 +22,7 @@ import {
   textureSampler,
 } from './lib/gltf-utils.mjs';
 import { addDetailNormals } from './lib/surface-detail.mjs';
+import { encodeKtx2, texturesOfNodes } from './lib/ktx2.mjs';
 import { bakeAmbientOcclusion } from './lib/ambient-occlusion.mjs';
 
 // GLTFLoader runs in Node with these globals
@@ -330,6 +331,7 @@ async function buildExterior(matrices) {
   if (ex.join !== false) await doc.transform(join());
   bakeAmbientOcclusion(doc, ex.ao);
   await compressTextures(doc, { quality: ex.webpQuality ?? 85, maxSize: ex.maxTextureSize, sizes: ex.textureSizes });
+  await encodeKtx2(doc, { label: 'dış model' });
   await finish(doc, ex);
   await save(io, doc, outPath(ex.out));
 }
@@ -710,6 +712,8 @@ async function buildCockpit(matrices) {
   }
   bakeAmbientOcclusion(doc, ck.ao);
   await compressTextures(doc, { quality: ck.webpQuality ?? 90, maxSize: ck.maxTextureSize, sizes: ck.textureSizes });
+  const keep = texturesOfNodes(doc, ck.keepDrawable);
+  await encodeKtx2(doc, { keep: (t) => keep.has(t), label: 'kokpit' });
   await finish(doc, ck);
   await save(io, doc, outPath(ck.out));
 }
