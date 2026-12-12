@@ -162,11 +162,13 @@ export function createRimPaint(model, cfg = {}) {
     if (key === current) return;
     current = key;
     for (const { mat, factory } of painted) {
-      mat.color.copy(isFactory ? factory.color : new THREE.Color(hex));
-      mat.map = isFactory ? factory.map : null;
+      if (isFactory) mat.color.copy(factory.color);
+      else mat.color.set(hex);
+      const map = isFactory ? factory.map : null;
+      if (Boolean(map) !== Boolean(mat.map)) mat.needsUpdate = true; // only a map on/off changes the shader
+      mat.map = map;
       mat.metalness = isFactory ? factory.metalness : 0.55;
       mat.roughness = isFactory ? factory.roughness : 0.38;
-      mat.needsUpdate = true;
     }
   };
   setColor.rollWheels = createWheelRoller(wheelSpin, wheels[0]?.r || 0.34);

@@ -98,7 +98,7 @@ export function applyAtlasPatch(root, patch) {
   const texture = new THREE.CanvasTexture(canvas);
   texture.flipY = false; // glTF UV convention: v grows downwards in the image
   texture.colorSpace = THREE.SRGBColorSpace;
-  texture.anisotropy = 16;
+  texture.anisotropy = 8; // cabin decals, seen up close (see cockpit3d.js)
 
   const created = [];
   for (const { mesh, tris } of selections) {

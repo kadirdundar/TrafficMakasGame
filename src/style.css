@@ -318,21 +318,6 @@
     text-shadow: 0 0 12px rgba(255, 174, 0, 0.7);
   }
 
-  .combo-bar-wrap {
-    inline-size: 44px;
-    block-size: 5px;
-    background: rgba(255, 255, 255, 0.12);
-    border-radius: 99px;
-    overflow: hidden;
-  }
-
-  .combo-bar-fill {
-    inline-size: 0%;
-    block-size: 100%;
-    background: linear-gradient(90deg, var(--accent-cyan), var(--accent-amber));
-    transition: width 0.1s linear;
-  }
-
   .distance-row {
     display: flex;
     align-items: baseline;
@@ -2989,7 +2974,6 @@
   .desktop-hints,
   .btn-text,
   .best-card,
-  .combo-bar-wrap,
   .hud-mini-cluster,
   #btn-ambient,
   #btn-wipers,

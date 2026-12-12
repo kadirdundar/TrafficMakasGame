@@ -24,6 +24,15 @@ const attributeSignature = (geometry) =>
   Object.keys(geometry.attributes).sort().join(',') + (geometry.index ? '|i' : '');
 
 const tintSignature = (m) => ['tint', m.type, m.clearcoat, m.clearcoatRoughness, m.envMapIntensity].join('/');
+// The per-frame check of the same fields, without building a string
+const sameTintKind = (m, p) =>
+  m.type === p.tintType && m.clearcoat === p.tintClearcoat && m.clearcoatRoughness === p.tintClearcoatRoughness && m.envMapIntensity === p.tintEnv;
+const rememberTintKind = (m, p) => {
+  p.tintType = m.type;
+  p.tintClearcoat = m.clearcoat;
+  p.tintClearcoatRoughness = m.clearcoatRoughness;
+  p.tintEnv = m.envMapIntensity;
+};
 
 // Makes a standard material take its metalness and roughness per batched instance from
 // `finish` (one RGBA float texel per instance: r = metalness, g = roughness)
@@ -169,7 +178,7 @@ export class DrawBatcher {
       }
       if (p.tint) {
         const m = mesh.material;
-        if (tintSignature(m) !== p.signature) {
+        if (!sameTintKind(m, p)) {
           this.dirty = true; // another kind of paint: it belongs in another batch
         } else {
           if (!p.color.equals(m.color)) {
@@ -285,6 +294,7 @@ export class DrawBatcher {
       p.geometry = mesh.geometry;
       p.tint = Boolean(mesh.userData.batchTint);
       p.signature = p.tint ? tintSignature(mesh.material) : mesh.material.uuid;
+      if (p.tint) rememberTintKind(mesh.material, p);
       if (mesh.matrixWorld.determinant() < 0) continue; // mirrored: its faces wind the other way
       const key = [p.signature, p.layerMask, mesh.renderOrder, attributeSignature(mesh.geometry)].join('|');
       let group = groups.get(key);

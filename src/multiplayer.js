@@ -140,6 +140,8 @@ export class MultiplayerManager {
 
     // Other players in the room, keyed by id (host side: guests; guest side: host + other guests)
     this.players = new Map();
+    this._remoteList = null; // getRemotePlayers' array, rebuilt only when a player joins or leaves
+    this._trafficContext = { connected: false, role: null, localWorldDistM: 0, peers: [] };
 
     // Rounds and points of the online match (see MATCH_TARGET_POINTS); null outside a room
     this.match = null;
@@ -192,8 +194,11 @@ export class MultiplayerManager {
     return this.role ? this.players.size + 1 : 0;
   }
 
+  // Read every frame (HUD, physics, replay): one shared array, a new one only after a join or
+  // a leave, so a caller looping over it while a player is removed keeps a stable list
   getRemotePlayers() {
-    return [...this.players.values()];
+    this._remoteList ??= [...this.players.values()];
+    return this._remoteList;
   }
 
   // ---------------------------------------------------------------------------------------------
@@ -358,6 +363,7 @@ export class MultiplayerManager {
       removed: false,
     };
     this.players.set(id, player);
+    this._remoteList = null;
     this.drawNameplate(player);
     this.loadPeerModel(player);
     return player;
@@ -368,6 +374,7 @@ export class MultiplayerManager {
     if (!player) return;
     player.removed = true;
     this.players.delete(id);
+    this._remoteList = null;
     this.scene.remove(player.car.group);
     player.car.dispose();
     player.fire?.dispose();
@@ -1243,13 +1250,23 @@ export class MultiplayerManager {
     };
   }
 
+  // Read by the traffic every frame: the same object and peer entries are refilled in place
   getTrafficContext() {
-    return {
-      connected: this.connected,
-      role: this.role,
-      localWorldDistM: this.localWorldDistM,
-      peers: this.getRemotePlayers().map((p) => ({ x: p.x, relZ: p.relZ, speedKmh: p.speedKmh })),
-    };
+    const ctx = this._trafficContext;
+    ctx.connected = this.connected;
+    ctx.role = this.role;
+    ctx.localWorldDistM = this.localWorldDistM;
+    const players = this.getRemotePlayers();
+    const peers = ctx.peers;
+    peers.length = players.length;
+    for (let i = 0; i < players.length; i++) {
+      const p = players[i];
+      const entry = (peers[i] ??= { x: 0, relZ: 0, speedKmh: 0 });
+      entry.x = p.x;
+      entry.relZ = p.relZ;
+      entry.speedKmh = p.speedKmh;
+    }
+    return ctx;
   }
 
   setLocalCarModel(carModel) {

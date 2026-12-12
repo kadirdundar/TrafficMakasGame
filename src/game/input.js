@@ -378,9 +378,9 @@ export class InputController {
     if (!el) return;
     const label = el.querySelector('.pedal-label');
     let activePid = null;
+    let rect = null; // measured once per touch: reading it on every move forces a layout
 
     const setLevel = (clientY) => {
-      const rect = el.getBoundingClientRect();
       const H = rect.height;
       // Center neutral zone (middle 48% height)
       const centerY = rect.top + H * 0.48;
@@ -447,6 +447,7 @@ export class InputController {
         el.setPointerCapture(e.pointerId);
       } catch (_) {}
       el.classList.add('active');
+      rect = el.getBoundingClientRect();
       setLevel(e.clientY);
     });
     el.addEventListener('pointermove', (e) => {

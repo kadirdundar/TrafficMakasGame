@@ -27,15 +27,6 @@ export class HudController {
     }
   }
 
-  setHudStyle(id, prop, value) {
-    const el = this.hudEls[id] ?? (this.hudEls[id] = document.getElementById(id));
-    const key = `${id}.${prop}`;
-    if (el && this.hudCache[key] !== value) {
-      this.hudCache[key] = value;
-      el.style[prop] = value;
-    }
-  }
-
   updateHUD() {
     const g = this.game;
     this.setHudText('hud-score', Math.floor(g.score).toLocaleString('tr-TR'));
@@ -56,11 +47,6 @@ export class HudController {
     }
 
     this.setHudText('hud-combo', `${g.combo.toFixed(1)}x`);
-    this.setHudStyle(
-      'hud-combo-bar',
-      'width',
-      `${Math.round(Math.max(0, Math.min(100, g.comboTimer * 100)))}%`
-    );
     const hot = g.combo >= 4.0;
     if (this.hudCache.comboHot !== hot) {
       this.hudCache.comboHot = hot;
@@ -86,7 +72,6 @@ export class HudController {
     const list = document.getElementById('mp-peer-list');
     if (!list) return;
     const players = g.multiplayer.connected ? g.multiplayer.getRemotePlayers() : [];
-    const ids = new Set(players.map((p) => p.id));
     const match = g.multiplayer.connected ? g.multiplayer.match : null;
     this.setHudText(
       'mp-match-line',
@@ -96,7 +81,7 @@ export class HudController {
     );
 
     for (const [id, row] of this.mpRows) {
-      if (!ids.has(id)) {
+      if (!g.multiplayer.connected || !g.multiplayer.players.has(id)) {
         row.el.remove();
         this.mpRows.delete(id);
       }

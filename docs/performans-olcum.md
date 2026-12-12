@@ -23,7 +23,7 @@ sonuç bu tabloya eklenir; böylece bir değişikliğin işe yarayıp yaramadı�
 | `frameMs` | Kare süresi yüzdelikleri (16.7 ms = 60 FPS) |
 | `workMs` | JS'in bir karede harcadığı süre (fizik + çizim komutları). Kare süresi yüksek ama bu düşükse darboğaz ekran kartı |
 | `hitches` | 33/50/100 ms'yi aşan kare sayısı; `startMax` sürüşün ilk 3 sn'sindeki en uzun kare (shader derleme) |
-| `pixelRatio` | Uyarlamalı çözünürlük: başlangıç, en düşük, son ve kaç kez düştüğü |
+| `pixelRatio` | Çizim çözünürlüğü (başlangıç, en düşük, son, düşüş sayısı). Aralık 2026'dan beri güç moduna göre sabit: hep aynı değeri gösterir, düşüş 0 |
 | `draws` / `tris` | Kare başına çizim çağrısı ve üçgen (ayna + ana görüntü birlikte) |
 | `mem` | Bellekteki geometri, doku ve shader programı sayısı |
 
@@ -52,7 +52,8 @@ Bulunanlar ve yapılanlar:
   150-195 KB yeni bellek. Trafikte makas 1-2 sn'de bir gelir: her biri bir kare atlaması + GC. Artık her
   türün 3 hazır kopyası var (sürüş başında üretiliyor), rastgele biri çalınıyor; lastik ötüşü de aynı.
   30 sesin toplamı 5,7 ms (ilk ötüş üretimi dahil).
-- **Uyarlamalı çözünürlük trafikle salınıyordu** (`main.js → adaptRenderScale`): 48 FPS altında 1 adım
+- **Uyarlamalı çözünürlük trafikle salınıyordu** (o zamanki `main.js → adaptRenderScale`; 6 Aralık 2026'da
+  `3c2dd7e` ile tümden kaldırıldı, çözünürlük artık sabit, aşağıdaki kural yalnızca tarihçe): 48 FPS altında 1 adım
   düşüyor, 5 sn sonra geri çıkıyordu; her değişiklik canvas'ı yeniden ayırır (telefonda takılma).
   Trafik → düş, açık yol → çık, trafik → tekrar düş döngüsü sürüyordu. Yeni kural: 54 FPS altında düş
   (60 Hz ekranda 48-54 arası zaten titrek), tek tük uzun kareleri (GC vb.) hesaba katma, çıkmak için

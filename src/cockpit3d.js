@@ -346,11 +346,13 @@ export async function loadCockpit3D({ carType, eyeAnchor, mirrorTexture, paintSc
       return;
     }
     if (o.material.map) {
-      o.material.map.anisotropy = 16;
-      o.material.map.generateMipmaps = true;
-      o.material.map.minFilter = THREE.LinearMipmapLinearFilter;
-      o.material.map.magFilter = THREE.LinearFilter;
-      o.material.map.needsUpdate = true;
+      // The cabin is seen up close and rarely edge-on: 8x keeps the dash top sharp at half the
+      // sampling cost of 16x. KTX2 maps bring their own mip levels; only images need them built.
+      const map = o.material.map;
+      map.anisotropy = 8;
+      map.minFilter = THREE.LinearMipmapLinearFilter;
+      map.magFilter = THREE.LinearFilter;
+      if (!map.isCompressedTexture) map.generateMipmaps = true;
     }
     if (cfg.softMaterials.has(o.material.name)) {
       o.material.metalness = 0.05;

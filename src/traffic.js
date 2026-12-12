@@ -20,6 +20,19 @@ const KEEP_RIGHT_PER_SEC = 0.12;
 // Chance per second that a car stuck behind a slower one tries another lane (it was 0.02 per
 // frame: the same at 60 FPS, but half as often at 30 FPS or in the 50 ms online catch-up steps)
 const LANE_CHANGE_PER_SEC = 1.2;
+
+// A car going our way never rear-ends a player: within 30 m behind them in their lane it slows
+// to a little under their speed. True when it had to brake.
+function protectFrom(car, x, z, kmh) {
+  if (car.z > z && car.z < z + 30 && Math.abs(car.x - x) < 2.8) {
+    const max = Math.max(30, kmh - 14);
+    if (car.speedKmh > max) {
+      car.speedKmh = max;
+      return true;
+    }
+  }
+  return false;
+}
 const YIELD_SIGNAL_SEC = 1.0;
 // How far a driver keeps to the far side of the lane when giving room to a car alongside
 const ROOM_OFFSET_M = 0.45;
@@ -388,12 +401,12 @@ export class TrafficManager {
     }
 
     // Prevent all 4 lanes from being blocked in the same Z band (always leave a makas corridor!)
-    const occupiedLanesAtZ = new Set(
-      this.vehicles
-        .filter((other) => other !== car && other.active && Math.abs(other.z - z) < 20)
-        .map((other) => other.targetLane)
-    );
-    if (occupiedLanesAtZ.size >= 3 && occupiedLanesAtZ.has(lane)) {
+    let occupied = 0; // bit per lane
+    for (const other of this.vehicles) {
+      if (other !== car && other.active && Math.abs(other.z - z) < 20) occupied |= 1 << other.targetLane;
+    }
+    const occupiedCount = (occupied & 1) + ((occupied >> 1) & 1) + ((occupied >> 2) & 1) + ((occupied >> 3) & 1);
+    if (occupiedCount >= 3 && occupied & (1 << lane)) {
       z -= 30;
     }
     lane = this.openLaneNear(lane, z);
@@ -544,17 +557,8 @@ export class TrafficManager {
 
     // Never rear-ends a player in its lane (cars going our way only)
     if (dir > 0) {
-      const protect = (x, z, kmh) => {
-        if (car.z > z && car.z < z + 30 && Math.abs(car.x - x) < 2.8) {
-          const max = Math.max(30, kmh - 14);
-          if (car.speedKmh > max) {
-            car.speedKmh = max;
-            isBraking = true;
-          }
-        }
-      };
-      protect(playerX, 0, playerSpeedKmh);
-      for (const peer of peers) protect(peer.x, peer.relZ, peer.speedKmh || 90);
+      if (protectFrom(car, playerX, 0, playerSpeedKmh)) isBraking = true;
+      for (const peer of peers) if (protectFrom(car, peer.x, peer.relZ, peer.speedKmh || 90)) isBraking = true;
     }
 
     car.isBraking = isBraking;
@@ -724,8 +728,12 @@ export class TrafficManager {
 
     // Traffic has to cover the whole pack: from the leading player to the trailing one
     const peers = isConnected ? mpContext.peers : [];
-    const frontMostZ = Math.min(0, ...peers.map((p) => p.relZ));
-    const rearMostZ = Math.max(0, ...peers.map((p) => p.relZ));
+    let frontMostZ = 0;
+    let rearMostZ = 0;
+    for (const p of peers) {
+      if (p.relZ < frontMostZ) frontMostZ = p.relZ;
+      if (p.relZ > rearMostZ) rearMostZ = p.relZ;
+    }
 
     for (let i = 0; i < this.vehicles.length; i++) {
       const car = this.vehicles[i];

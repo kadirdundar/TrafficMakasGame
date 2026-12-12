@@ -95,6 +95,9 @@ class OtobanMakasGame {
       360
     );
     this.camera.layers.enable(MIRROR_SKIP_LAYER);
+    // Yaw first, then pitch and roll around the turned head: looking into a bend with the nose
+    // dipped keeps the horizon level (the default XYZ order tilts it)
+    this.camera.rotation.order = 'YXZ';
 
     // Subsystems
     this.world = new HighwayWorld(this.scene);
@@ -218,7 +221,10 @@ class OtobanMakasGame {
     this.drawBatcher = new DrawBatcher(this.scene);
     this.drawBatcher.watch(() => this.traffic.vehicles.map((car) => car.mesh));
     this.drawBatcher.watch(() => this.world.sceneryItems);
-    if (new URLSearchParams(location.search).has('nobatch')) this.drawBatcher.setEnabled(false);
+    // Without WEBGL_multi_draw (some older iPhones/iPads) three draws a batch one instance at a
+    // time: as many draw calls as before, plus the batch upkeep. The meshes then draw themselves.
+    const multiDraw = this.renderer.extensions.has('WEBGL_multi_draw');
+    if (!multiDraw || new URLSearchParams(location.search).has('nobatch')) this.drawBatcher.setEnabled(false);
     this.traffic.onModelsReady = () => {
       this.drawBatcher.refresh(); // the cars were swapped for the real models
       this.warmCoveredRoad();
@@ -432,7 +438,7 @@ class OtobanMakasGame {
     this.menuUI.openMenu('home');
     this.menuMusic.play();
     this.menuUI.setupAudioUnlock();
-    this.animate();
+    this.renderer.setAnimationLoop(() => this.animate());
   }
 
   applyCameraPreset(index) {
@@ -802,7 +808,9 @@ class OtobanMakasGame {
   }
 
   // Frame-rate meter, updated once per second of frames. The render scale stays fixed.
-  adaptRenderScale(frameSec) {
+  // FPS meter only: the render scale is fixed per power mode since 3c2dd7e (resizing the canvas
+  // mid-drive stuttered on phones)
+  measureFrameRate(frameSec) {
     const p = this.perf;
     if (frameSec > 1) return; // tab was in the background: not a representative frame
     p.frames += 1;
@@ -817,9 +825,8 @@ class OtobanMakasGame {
     this.hud.updateFpsMeter(`${Math.round(fps)} FPS · ${this.pixelRatio.toFixed(2)}x · ${calls} çizim`);
   }
 
+  // Runs every display frame (renderer.setAnimationLoop); frameCap skips the extra ones
   animate() {
-    requestAnimationFrame(() => this.animate());
-
     const now = performance.now();
     // At most 60 FPS (30 with battery saving), whatever the screen's refresh rate
     if (!this.frameCap.ready(now)) return;
@@ -827,7 +834,7 @@ class OtobanMakasGame {
     const dt = Math.min(0.05, frameSec);
     this.lastTime = now;
     // Only judge the frame rate while the road is actually drawn every frame (not in the garage)
-    if (!this.paused) this.adaptRenderScale(frameSec);
+    if (!this.paused) this.measureFrameRate(frameSec);
     this.renderer.info.reset();
     this.carShadows.frame();
     this.drawBatcher.frame();

@@ -624,14 +624,15 @@ export function updatePhysics(g, dt) {
     dt,
     g.speedKmh,
     g.playerX,
-    {
+    // Built once: the same callbacks every frame
+    (g.trafficCallbacks ??= {
       onMakas: (data) => g.scoring.handleMakas(data),
       onCollision: (car) => {
         g.multiplayer.notifyLocalCarHit(car);
         if (car.dir < 0) g.scoring.handleCollision('💥 KAFA KAFAYA ÇARPIŞTIN!', true, car);
         else g.scoring.handleCollision(undefined, false, car);
       },
-    },
+    }),
     g.world,
     g.multiplayer.getTrafficContext()
   );
