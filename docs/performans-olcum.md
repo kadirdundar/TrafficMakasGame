@@ -172,6 +172,10 @@ Araç başına GPU doku belleği (Mac, BC7; iPhone'un ASTC 4x4'ü aynı 8 bit/pi
 
 - MSAA artık güç moduna değil ekrana göre: 2x ve üstü ekranda kapalı. Önce tasarruf modunda açılıp
   normale geçen 2x telefon MSAA ile 2x çözünürlükte çiziyordu.
+- **Aralık 2026: MSAA bütün ekranlarda yeniden açık.** Kapalıyken iPhone'da (3x ekran, 2x çizim) şerit
+  çizgileri, kaldırım ve aynalar basamaklı görünüp hareket hâlinde titriyordu. Apple GPU'ları MSAA'yı
+  karo belleğinde çözdüğü için maliyeti düşük; telefonda FPS göstergesiyle izlenmeli. Şerit çizgileri
+  ayrıca en az 1 piksel genişlikte çizilip kenarlarda 1 piksel yumuşuyor (`world.js → softenLineEdges`).
 - Trafiğin şerit değiştirme olasılığı saniye başına (1,2/sn); önce kare başına %2'ydi, 30 FPS'te ve
   çevrimiçi 50 ms adımlarda yarıya düşüyordu.
 - `roadMat` ve zemin rengindeki gereksiz `needsUpdate` kaldırıldı; geçişteki `sunBlend` nesnesi her

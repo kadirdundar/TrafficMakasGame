@@ -896,6 +896,41 @@ function createTrackRunoffTexture() {
 
 const _reusableProfile = { c: 0, d1: 0, d2: 0 };
 
+// Painted lines as thin strips have hard edges: without enough multisampling they stair-step,
+// and far away, thinner than a pixel, they break up into dashes that flicker as the car moves.
+// Each strip is widened to at least a pixel (plus half a pixel for the fade) and fades out over
+// its last pixel on each side; a line narrower than a pixel keeps its brightness by fading
+// instead (coverage = true width / drawn width), so it thins out evenly towards the horizon.
+function softenLineEdges(material, linePixel) {
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.uLinePixel = linePixel;
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        '#include <common>\nattribute float aLineSide;\nattribute float aLineHalfWidth;\nuniform float uLinePixel;\nvarying float vLineAcross;\nvarying float vLineCover;'
+      )
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+        {
+          vec4 lineView = modelViewMatrix * vec4( transformed, 1.0 );
+          float pixelM = uLinePixel * max( - lineView.z, 0.05 );
+          float drawnHalf = max( aLineHalfWidth, pixelM ) + 0.5 * pixelM;
+          transformed.x += aLineSide * ( drawnHalf - aLineHalfWidth );
+          vLineAcross = aLineSide;
+          vLineCover = aLineHalfWidth / max( aLineHalfWidth, pixelM );
+        }`
+      );
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying float vLineAcross;\nvarying float vLineCover;')
+      .replace(
+        '#include <alphatest_fragment>',
+        `diffuseColor.a *= clamp( ( 1.0 - abs( vLineAcross ) ) / max( fwidth( vLineAcross ), 1e-4 ), 0.0, 1.0 ) * vLineCover;
+        #include <alphatest_fragment>`
+      );
+  };
+}
+
 export class HighwayWorld {
   constructor(scene) {
     this.scene = scene;
@@ -1413,15 +1448,26 @@ export class HighwayWorld {
         emissiveIntensity: 0,
         roughness: 0.5,
         metalness: 0,
-        transparent: Boolean(map),
-        depthWrite: !map,
+        transparent: true, // soft edges (softenLineEdges)
+        depthWrite: false,
         polygonOffset: true,
         polygonOffsetFactor: -1,
         polygonOffsetUnits: -1,
       });
+    // Metres one pixel spans per metre of depth, for whichever camera draws the lines (the
+    // mirror's included); set just before each draw
+    const linePixel = { value: 0.001 };
     this.laneLineMats = [lineMaterial(null), lineMaterial(this.dashTexture)];
+    this.laneLineMats.forEach((mat) => softenLineEdges(mat, linePixel));
     this.laneLineMeshes = this.laneLineMats.map((mat) => {
       const mesh = new THREE.Mesh(new THREE.BufferGeometry(), mat);
+      mesh.onBeforeRender = (renderer, _scene, camera) => {
+        const target = renderer.getRenderTarget();
+        const heightPx = target ? target.height : renderer.domElement.height;
+        if (camera.isPerspectiveCamera) {
+          linePixel.value = (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))) / (camera.zoom * Math.max(1, heightPx));
+        }
+      };
       mesh.frustumCulled = false; // bent every frame like the road
       this.scene.add(mesh);
       return mesh;
@@ -1450,6 +1496,12 @@ export class HighwayWorld {
     const strips = (lines) => {
       const parts = lines.map(({ x, w, hex }) => {
         const geo = new THREE.PlaneGeometry(w, this.laneLineLength, 1, this.laneLineSegments);
+        // Which side of the line each vertex is on and the line's half width (softenLineEdges)
+        const count = geo.attributes.position.count;
+        const side = new Float32Array(count);
+        for (let i = 0; i < count; i++) side[i] = Math.sign(geo.attributes.position.getX(i));
+        geo.setAttribute('aLineSide', new THREE.BufferAttribute(side, 1));
+        geo.setAttribute('aLineHalfWidth', new THREE.BufferAttribute(new Float32Array(count).fill(w / 2), 1));
         geo.rotateX(-Math.PI / 2);
         geo.translate(x, 0.01, -140); // as the road plane, so the dashes' v matches the asphalt's
         color.setHex(hex);

@@ -67,12 +67,11 @@ class OtobanMakasGame {
       savedPower = localStorage.getItem(POWER_MODE_KEY);
     } catch (_) {}
     this.powerMode = POWER_MODES[savedPower] ? savedPower : 'normal';
-    // Multisampling only where pixels are big enough for jagged edges to show: on a 2x screen the
-    // edges are already fine, and MSAA there is a large share of the GPU's work. Decided by the
-    // screen, not the power mode: it is fixed for the renderer's life, and the mode can change
-    // later (a 2x phone switched from saver to normal would otherwise draw at 2x with MSAA).
+    // Multisampling on every screen. Phones draw at most 2x on a 3x display (scaled up by the
+    // browser), and without MSAA the lane lines, kerbs and mirrors stair-stepped and shimmered
+    // in motion; Apple's tile GPUs resolve MSAA in tile memory, so it costs them little.
     this.renderer = new THREE.WebGLRenderer({
-      antialias: (window.devicePixelRatio || 1) < 2,
+      antialias: true,
       powerPreference: 'high-performance',
     });
     this.frameCap = new FrameCap(POWER_MODES[this.powerMode].fps);
