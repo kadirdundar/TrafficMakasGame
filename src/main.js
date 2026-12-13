@@ -43,6 +43,14 @@ import { ScoringSystem } from './game/scoring.js';
 import { MenuUIController } from './game/menuUI.js';
 import { updatePhysics, updateShadowSun } from './game/physics.js';
 
+// Resolution the road is drawn at in a power mode: the screen's own, up to the mode's cap (a
+// lower one on touch devices, see POWER_MODES)
+function drawPixelRatio(mode) {
+  const { pixelRatio, touchPixelRatio } = POWER_MODES[mode];
+  const touch = globalThis.matchMedia?.('(pointer: coarse)').matches;
+  return Math.min(window.devicePixelRatio || 1, touch ? touchPixelRatio : pixelRatio);
+}
+
 class OtobanMakasGame {
   constructor() {
     this.container = document.getElementById('canvas-container');
@@ -75,7 +83,7 @@ class OtobanMakasGame {
       powerPreference: 'high-performance',
     });
     this.frameCap = new FrameCap(POWER_MODES[this.powerMode].fps);
-    this.maxPixelRatio = Math.min(window.devicePixelRatio || 1, POWER_MODES[this.powerMode].pixelRatio);
+    this.maxPixelRatio = drawPixelRatio(this.powerMode);
     this.pixelRatio = this.startPixelRatio();
     this.renderer.setPixelRatio(this.pixelRatio);
     useRendererForTextures(this.renderer); // formats for the car models' KTX2 textures (src/gltfLoader.js)
@@ -520,7 +528,7 @@ class OtobanMakasGame {
       localStorage.setItem(POWER_MODE_KEY, mode);
     } catch (_) {}
     this.frameCap.set(fps);
-    this.maxPixelRatio = Math.min(window.devicePixelRatio || 1, pixelRatio);
+    this.maxPixelRatio = drawPixelRatio(mode);
     if (changed || this.pixelRatio !== this.maxPixelRatio) {
       this.pixelRatio = this.startPixelRatio();
       this.renderer.setPixelRatio(this.pixelRatio);

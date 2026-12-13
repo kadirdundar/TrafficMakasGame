@@ -90,11 +90,13 @@ export const STEER_MODES = [
 ];
 export const STEER_MODE_KEY = 'otoban_steer_mode';
 // Performance setting: 'normal' draws up to 60 FPS at up to 2x resolution; 'saver' (battery
-// saving) 30 FPS at up to 1.25x, so the phone runs cooler and longer
+// saving) 30 FPS at up to 1.25x, so the phone runs cooler and longer.
+// `touchPixelRatio` is the cap on phones and tablets: an iPhone recording (Dec 2026) drew 42-47
+// FPS at 2x with MSAA; 1.7x draws ~28% fewer pixels, and MSAA keeps the edges clean.
 export const POWER_MODE_KEY = 'otoban_power_mode';
 export const POWER_MODES = {
-  normal: { fps: 60, pixelRatio: 2 },
-  saver: { fps: 30, pixelRatio: 1.25 },
+  normal: { fps: 60, pixelRatio: 2, touchPixelRatio: 1.7 },
+  saver: { fps: 30, pixelRatio: 1.25, touchPixelRatio: 1.25 },
 };
 
 // Garage camera view that shows each part best (src/showroom.js → VIEWS)
