@@ -37,6 +37,7 @@ sonuç bu tabloya eklenir; böylece bir değişikliğin işe yarayıp yaramadı�
 
 | 2026-11-12 | Mac, uygulama içi tarayıcı (1280×620) | — | 2ee7286 | 60 | ? | 17.9 / 22.7 | 0 | 228 / 260 | Önce. Üçgen ort / maks 133 bin / 145 bin. Ölçüm paneli değil, 30 sn elle örnekleme (aşağıda) |
 | 2026-11-12 | Mac, uygulama içi tarayıcı (1280×620) | — | 2ee7286 + araç görünümü (commit yok) | 60 | ? | 18.0 / 22.6 | 0 | 230 / 267 | Sonra: trafikte gerçek modeller, dönen jant, yatma, yol ışığı. Üçgen ort / maks 177 bin / 203 bin |
+| 2026-12-13 | iPhone, 414×896 @3x (XS Max / 11 Pro Max sınıfı) | 18.7 | 27a5074 (MSAA açık, telefonda 1,7x) | 59.9 | 47.6 | 19 / 33 | 0 | 48 / 60 | A8, otoban, gece, normal trafik. JS iş 2.9 ms ort / 6 ms p95; ilk 3 sn'de 155 ms shader derleme. Ekran kaydında 2x'te 42–47 FPS'ti |
 
 ### Trafikte kasma (2026-11-28)
 
@@ -106,6 +107,18 @@ rastgele olduğu için birkaç çizimlik fark gürültüdür.
 ## Ham sonuçlar
 
 <!-- Her satır: cihaz modeli + commit + kopyalanan JSON -->
+
+### iPhone, MSAA + 1,7x çizim (2026-12-13)
+
+iPhone (414×896 @3x, iOS 18.7, Safari), commit `27a5074`. Şerit çizgileri ve kenarlar basamaklı
+göründüğü için MSAA yeniden açıldı; 2x'te ekran kaydı saniyede 42–47 yeni kare gösterdi, telefonlar
+1,7x'e indirildi (kayıtta ~57). Bu ölçüm kayıt olmadan: 60 sn'de 33 ms'yi aşan kare yok, ısınma
+yok (üç dilim 59,9 / 60 / 59,9), JS karenin %17'si. Kalan tek iş: sürüş başındaki 155 ms
+(121 shader programı; bir kısmı menüde önceden derlenebilir).
+
+```json
+{"v":1,"at":"2026-12-13T10:48:05.784Z","os":"iOS 18.7","app":"tarayici","screen":"414x896@3","gpu":"Apple GPU","car":"a8","road":"highway","weather":"night","density":"normal","steer":"wheel","online":false,"sec":60,"fps":{"avg":59.9,"low1":47.6,"thirds":[59.9,60,59.9]},"frameMs":{"p50":17,"p95":19,"p99":21,"max":33},"workMs":{"avg":2.9,"p95":6},"hitches":{"over33":0,"over50":0,"over100":0,"startMax":155},"pixelRatio":{"start":1.7,"min":1.7,"end":1.7,"drops":0},"draws":{"avg":48,"max":60},"tris":{"avg":92068,"max":116110},"mem":{"geometries":55,"textures":63,"programs":121,"heapMB":null}}
+```
 
 ### GPU belleği: araç modelleri ve kokpitler (2026-12-10)
 
