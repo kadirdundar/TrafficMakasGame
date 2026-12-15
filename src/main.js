@@ -279,6 +279,9 @@ class OtobanMakasGame {
           paintHex: paintHexOf(this.selectedPaintSlot),
           accent: AMBIENT_COLORS[this.cockpit.ambientKey]?.css,
           carType: this.selectedCar,
+          // The cars in the other bays wear their own fitted parts; bought ones the player's paint
+          partsFor: (carId) => (this.newVersion ? this.profile.parts(carId) : {}),
+          owns: (carId) => !this.newVersion || this.profile.owns(CARS[carId]),
           onReady: (ok) => {
             document.getElementById('garage-loader')?.classList.add(ok ? 'done' : 'failed');
             this.openGarageGate();

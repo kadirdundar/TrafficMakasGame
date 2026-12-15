@@ -19,6 +19,9 @@ import {
   nextCameraPreset,
 } from './constants.js';
 
+// How long the player has to stand at a garage car before its interior and replay car load (ms)
+const DRIVE_MODELS_PAUSE = 900;
+
 export class MenuUIController {
   constructor(game) {
     this.game = game;
@@ -400,20 +403,28 @@ export class MenuUIController {
 
     const shown = switchShowroom ? g.showroom?.switchCar(carId) : null;
 
-    if (g.cockpit) {
-      // In the menu the turntable car downloads first; the interior is only needed for a drive
-      // (beginDrive asks for it straight away if the player starts before it is in)
-      const loadInterior = () => {
-        if (g.selectedCar === carId) g.cockpit.setCarType(carId, g.cabinEyeAnchor());
-      };
-      if (shown && g.uiState === 'menu') shown.finally(loadInterior);
-      else loadInterior();
+    // The drive's own models: the interior and the drone replay's car. In the menu the garage car
+    // comes first and these wait until the player has stood at it a moment: loaded for every car
+    // walked past, they jolted the walk and were thrown away. beginDrive asks for the interior
+    // straight away and startReplay for the replay car if the player is quicker.
+    const loadDriveModels = () => {
+      if (g.selectedCar !== carId || (shown && g.uiState !== 'menu')) return; // not mid-drive
+      g.cockpit?.setCarType(carId, g.cabinEyeAnchor());
+      g.replay?.ensurePlayerExteriorModel(carId, g.selectedPaintSlot || 0, g.fittedParts());
+    };
+    if (shown && g.uiState === 'menu') {
+      shown
+        .catch(() => {})
+        .then(() => g.showroom.settle(carId, DRIVE_MODELS_PAUSE))
+        .then((still) => still && loadDriveModels());
+    } else {
+      loadDriveModels();
     }
 
     if (g.multiplayer) {
       g.multiplayer.setLocalCarModel(carId);
     }
-    this.applyCarPerformance(); // also loads the drone replay's exterior of this car
+    this.applyCarPerformance();
   }
 
   // Garage arrows beside the turntable: the previous / next car in the strip
@@ -442,7 +453,8 @@ export class MenuUIController {
     // Spoiler and rims show on the garage car, to online friends and in the drone replay
     g.showroom?.setParts(parts);
     g.multiplayer?.setLocalParts(parts);
-    g.replay?.ensurePlayerExteriorModel(car.id, g.selectedPaintSlot || 0, parts);
+    // The replay car takes new parts and paint; a car it does not hold yet loads in setCar
+    if (g.replay?.loadedCarId === car.id) g.replay.ensurePlayerExteriorModel(car.id, g.selectedPaintSlot || 0, parts);
     this.updateRoadNeon(car, parts);
     const top = g.carPhysics.maxSpeed;
     g.cockpit?.setSpeedoMax(top <= 260 ? 260 : top <= 320 ? 320 : 360);

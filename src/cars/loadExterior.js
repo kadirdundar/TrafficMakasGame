@@ -62,9 +62,10 @@ function haloAnchor(def, boxes, front) {
   ];
 }
 
-// `plainGlass`: for a car on the road. Glass that refracts what is behind it (a material with
-// transmission, as some models have) makes three.js draw the whole scene once more every frame
-// for that one car; it becomes ordinary see-through glass instead. The garage keeps the real thing.
+// `plainGlass`: for a car on the road or in the garage. Glass that refracts what is behind it (a
+// material with transmission, as some models have) makes three.js draw the whole scene once more
+// every frame for that one car; it becomes ordinary see-through glass instead. Only
+// tools/model-preview keeps the real thing.
 export async function loadExterior(cfg, { paintHex = 0xd6182c, plainGlass = false } = {}) {
   const gltf = await gltfLoader().loadAsync(cfg.url);
   const model = gltf.scene;

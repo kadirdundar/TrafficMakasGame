@@ -29,6 +29,12 @@ export class InputController {
         return;
       }
 
+      // Garage screen: ← / → walk to the car in the next bay
+      if (g.uiState === 'menu' && g.menuScreen === 'garage' && (code === 'ArrowLeft' || code === 'ArrowRight')) {
+        g.menuUI.stepCar(code === 'ArrowLeft' ? -1 : 1);
+        return;
+      }
+
       if (code === 'KeyW' || code === 'ArrowUp') g.keys.gas = true;
       if (code === 'KeyS' || code === 'ArrowDown') g.keys.brake = true;
       if (code === 'KeyA' || code === 'ArrowLeft') g.keys.left = true;

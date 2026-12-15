@@ -108,6 +108,48 @@ rastgele olduğu için birkaç çizimlik fark gürültüdür.
 
 <!-- Her satır: cihaz modeli + commit + kopyalanan JSON -->
 
+### Birinci şahıs garaj (2026-12-15)
+
+Menüdeki döner tabla yerine birinci şahıs garaj (`src/showroom.js`, `src/garageScene.js`): her araç
+kendi bölmesinde, seçili aracın iki yanındaki araçlar da yüklü, yüklü olmayanlar örtü altında.
+Ölçüm: Mac, uygulama içi tarayıcı, dev sunucu, 2048×1536 tuval (2x, MSAA). Eski ve yeni garaj aynı
+sayfada, GPU 120 kare ısıtıldıktan sonra dönüşümlü 4 × 60 kare; süre `frame()` + `gl.finish()`
+(CPU + GPU, eşzamanlı). Isıtmasız ilk turlar 6–9 ms gösterdiği için ısıtma şart.
+
+| | Eski döner tabla | Yeni garaj |
+| --- | --- | --- |
+| Kare süresi p50 / p90 | 2,0 / 2,1 ms | 2,7 / 2,8–3,1 ms |
+| Çizim çağrısı | 33 | 59 |
+| Üçgen | 62 bin | 120 bin (yan araç dahil) |
+
+- Garajın kendisi 11 çizim: tekrar eden her şey tek InstancedMesh (döner tablalar, örtüler,
+  gölgeler, tavan şeritleri, halka) ya da birleştirilmiş tek mesh (beton gövde, LED'ler, tabelalar).
+- Gerçek ışık yalnızca 2 spot (oyuncunun durduğu bölmeler) + 2 yönlü + yarım küre; sayı hiç
+  değişmediği için yürürken shader yeniden derlenmez. Gölge haritası yok, temas gölgesi dokuyla.
+- Bellekte tutulan araç: masaüstünde 5, telefonda 3 (seçili + iki yanı; önceden 4 / 2). KTX2 ile
+  araç başına 4–18 MB GPU belleği.
+- Telefonda ölçülmedi.
+
+#### Araç değiştirirken takılma (2026-12-16)
+
+M4, 911 ve Portofino'ya yürürken 90–220 ms'lik kareler (`long-animation-frame`, hepsi garajın
+`render` çağrısında). Sebep, bu üç modelin kırılan camı (KHR_materials_transmission): biri
+görüşteyken three.js garajı her karede bir kez daha çizer ve o geçiş için her malzemenin ton eşlemesiz
+ikinci bir shader'ı gerekir. `compileAsync` bunu derlemediği için araçlar görüşe girdikçe o anda
+derleniyordu (M4'e yürürken 20 + 14 program). Garaj artık yoldaki gibi düz cam kullanıyor
+(`plainGlass`); görünüş farkı yok denecek kadar az.
+
+| Portofino / 911 önünde | Kırılan cam | Düz cam |
+| --- | --- | --- |
+| Kare süresi p50 (1080×1664) | 4,1 ms | 1,9–2,0 ms |
+| Çizim çağrısı | 83 | 51 |
+| Üçgen | 274 bin | 150 bin |
+
+Ayrıca yürüyüş sırasında yükleme yok: yan araçlar varıştan 350 ms sonra, kokpit ve tekrar arabası
+(oyunun kendi tuvali) 900 ms sonra iniyor; hızlı geçilen araçlar için hiç inmiyor. Kart üzerine
+gelince önden indirme de yürüyüş bitince başlıyor. Soğuk açılıştan sonra 13 araç değişiminde
+(31 sn) 50 ms'yi aşan kare yok; 25 ms'yi aşan iki kare var, ikisi de dururken.
+
 ### iPhone, MSAA + 1,7x çizim (2026-12-13)
 
 iPhone (414×896 @3x, iOS 18.7, Safari), commit `27a5074`. Şerit çizgileri ve kenarlar basamaklı
