@@ -85,6 +85,12 @@ function concreteTexture() {
       img.data[i + 2] += n;
     }
     g.putImageData(img, 0, 0);
+    // Recessed joints with a narrow polished edge.
+    for (const [offset, color] of [[0, '#50545a'], [2, '#c3c7ce']]) {
+      g.fillStyle = color;
+      g.fillRect(offset, 0, 2, s);
+      g.fillRect(0, offset, s, 2);
+    }
   });
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
   return tex;
@@ -93,20 +99,45 @@ function concreteTexture() {
 // Ribbed wall panels, one tile per bay: slats, light from the cove at the top, a dark skirting
 function wallTexture() {
   const tex = canvasTexture(512, 256, (g, w, h) => {
-    g.fillStyle = '#2c2f35';
+    // Bake the light falloff and recessed panel edges once per garage.
+    const wash = g.createLinearGradient(0, 0, 0, h);
+    wash.addColorStop(0, '#0b0e14');
+    wash.addColorStop(0.15, '#212730');
+    wash.addColorStop(0.17, '#596574');
+    wash.addColorStop(0.46, '#303844');
+    wash.addColorStop(1, '#0a0c11');
+    g.fillStyle = wash;
     g.fillRect(0, 0, w, h);
-    for (let i = 0; i < 32; i++) {
-      g.fillStyle = i % 2 ? '#373a41' : '#32353b';
-      g.fillRect(i * 16 + 1.5, 0, 13, h);
+    for (let x = 0; x < w; x += 8) {
+      g.fillStyle = '#06091288';
+      g.fillRect(x, 0, 3, h);
+      g.fillStyle = '#bdcde522';
+      g.fillRect(x + 3, 0, 1, h);
     }
-    const light = g.createLinearGradient(0, 0, 0, h);
-    light.addColorStop(0, 'rgba(255,255,255,0.13)');
-    light.addColorStop(0.4, 'rgba(255,255,255,0)');
-    light.addColorStop(1, 'rgba(0,0,0,0.3)');
-    g.fillStyle = light;
-    g.fillRect(0, 0, w, h);
-    g.fillStyle = '#18191d';
-    g.fillRect(0, h * 0.955, w, h * 0.045);
+    g.fillStyle = '#10131a';
+    g.fillRect(0, 36, w, 7);
+    g.fillRect(0, 207, w, 49);
+    for (let x = 0; x < w; x += 64) {
+      g.fillStyle = '#292f38';
+      g.fillRect(x + 1, 210, 62, 28);
+      g.fillStyle = '#56606d';
+      g.fillRect(x + 1, 210, 62, 1);
+    }
+    for (const x of [78, w - 78]) {
+      const spill = g.createLinearGradient(x - 75, 0, x + 75, 0);
+      spill.addColorStop(0, '#b8dfff00');
+      spill.addColorStop(0.5, '#b8dfff66');
+      spill.addColorStop(1, '#b8dfff00');
+      g.fillStyle = spill;
+      g.fillRect(x - 75, 43, 150, 164);
+      g.fillStyle = '#101620';
+      g.fillRect(x - 12, 42, 24, 166);
+      g.shadowColor = '#a1d8ff';
+      g.shadowBlur = 14;
+      g.fillStyle = '#d7e8f7';
+      g.fillRect(x - 4, 53, 8, 137);
+      g.shadowBlur = 0;
+    }
   });
   tex.wrapS = THREE.RepeatWrapping;
   return tex;
@@ -119,28 +150,41 @@ function signAtlas(labels) {
     labels.forEach(({ make, model }, i) => {
       const top = i * cell;
       g.fillStyle = 'rgba(255,255,255,0.9)';
-      g.font = `800 76px ${FONT}`;
+      g.font = `italic 900 98px ${FONT}`;
       g.textBaseline = 'middle';
-      g.fillText(String(i + 1).padStart(2, '0'), 14, top + cell / 2 + 4);
+      g.fillText(String(i + 1).padStart(2, '0'), 4, top + cell / 2 + 4);
       g.fillStyle = 'rgba(255,255,255,0.28)';
       g.fillRect(150, top + 26, 3, cell - 52);
-      g.fillStyle = 'rgba(255,255,255,0.55)';
-      g.font = `700 22px ${FONT}`;
+      g.fillStyle = 'rgba(255,255,255,0.78)';
+      g.font = `700 26px ${FONT}`;
       g.fillText(make.toUpperCase(), 176, top + 44, w - 190);
       g.fillStyle = 'rgba(255,255,255,0.92)';
-      g.font = `800 34px ${FONT}`;
+      g.font = `800 39px ${FONT}`;
       g.fillText(model.toUpperCase(), 176, top + 82, w - 190);
     });
   });
 }
 const FONT = "system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif";
 
-function radialTexture(stops, size = 256) {
-  return canvasTexture(size, size, (g, s) => {
-    const grad = g.createRadialGradient(s / 2, s / 2, 0, s / 2, s / 2, s / 2);
-    stops.forEach(([at, color]) => grad.addColorStop(at, color));
-    g.fillStyle = grad;
-    g.fillRect(0, 0, s, s);
+function contactShadow() {
+  return canvasTexture(256, 256, (g) => {
+    const patch = (x, y, width, height) => {
+      g.save();
+      g.translate(x, y);
+      g.scale(width, height);
+      const fade = g.createRadialGradient(0, 0, 0, 0, 0, 1);
+      fade.addColorStop(0, '#000e');
+      fade.addColorStop(0.48, '#0008');
+      fade.addColorStop(1, '#0000');
+      g.fillStyle = fade;
+      g.fillRect(-1, -1, 2, 2);
+      g.restore();
+    };
+    patch(128, 128, 128, 128);
+    for (const y of [63, 193]) {
+      patch(128, y, 124, 62);
+      for (const x of [51, 205]) patch(x, y, 44, 24);
+    }
   });
 }
 
@@ -182,12 +226,12 @@ class GarageReflections {
     this.scene.add(room);
     const strips = [];
     for (let k = -3; k <= 3; k++) {
-      const g = new THREE.PlaneGeometry(0.7, 34);
+      const g = new THREE.PlaneGeometry(0.92, 34);
       g.rotateX(Math.PI / 2);
       g.translate(k * 4.2, 8.9, 0);
       strips.push(g);
     }
-    const stripMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0xf2f5ff).multiplyScalar(2.4), side: THREE.DoubleSide });
+    const stripMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0xf2f5ff).multiplyScalar(3.5), side: THREE.DoubleSide });
     this.scene.add(new THREE.Mesh(mergeGeometries(strips), stripMat));
     const panel = (w, h, intensity, position, rotationY) => {
       const mesh = new THREE.Mesh(
@@ -198,8 +242,8 @@ class GarageReflections {
       mesh.rotation.y = rotationY;
       this.scene.add(mesh);
     };
-    panel(30, 3.5, 0.32, [0, 3, -19.8], 0);
-    panel(30, 2.2, 0.2, [0, 2.4, 19.8], Math.PI);
+    panel(30, 1.8, 0.85, [0, 3, -19.8], 0);
+    panel(30, 1.25, 0.65, [0, 2.4, 19.8], Math.PI);
     this.accentMat = new THREE.MeshBasicMaterial({ side: THREE.BackSide });
     const band = new THREE.Mesh(new THREE.CylinderGeometry(18, 18, 0.3, 48, 1, true), this.accentMat);
     band.position.y = -0.6;
@@ -272,7 +316,7 @@ export class GarageHall {
       new THREE.PlaneGeometry(length + 30, depth + 4),
       followSceneEnvironment(new THREE.MeshStandardMaterial({
         map: floorTex,
-        color: 0x686c74,
+        color: 0x555c68,
         roughness: 0.38,
         metalness: 0,
         envMapIntensity: 0.55,
@@ -288,7 +332,7 @@ export class GarageHall {
     wallTex.anisotropy = this.anisotropy;
     const wall = new THREE.Mesh(
       new THREE.PlaneGeometry(length, CEILING_Y),
-      followSceneEnvironment(new THREE.MeshStandardMaterial({ map: wallTex, roughness: 0.9, metalness: 0, envMapIntensity: 0.35 }))
+      new THREE.MeshBasicMaterial({ map: wallTex, toneMapped: false })
     );
     wall.position.set(midX, CEILING_Y / 2, WALL_Z);
     this.addStatic(wall);
@@ -351,7 +395,7 @@ export class GarageHall {
     };
 
     // Turntable plates: brushed metal with a dark seam round the edge
-    const disc = new THREE.CircleGeometry(TURNTABLE_R, 72);
+    const disc = new THREE.CircleGeometry(TURNTABLE_R - 0.03, 72);
     const seam = new THREE.RingGeometry(TURNTABLE_R - 0.03, TURNTABLE_R + 0.02, 72);
     const paint = (geometry, hex) => {
       const c = new THREE.Color(hex);
@@ -364,27 +408,20 @@ export class GarageHall {
     this.plates = instanced(
       plateGeo,
       followSceneEnvironment(new THREE.MeshStandardMaterial({
-        color: 0x464a52,
+        color: 0x555d69,
         vertexColors: true,
         roughness: 0.32,
         metalness: 0.6,
         envMapIntensity: 0.6,
-        polygonOffset: true,
-        polygonOffsetFactor: -1,
-        polygonOffsetUnits: -1,
       }))
     );
     for (let i = 0; i < n; i++) this.plates.setMatrixAt(i, pose(bayX(i), 0.001, 0, 0));
 
     // Soft contact shadow under every car or cover
     this.shadows = instanced(
-      new THREE.PlaneGeometry(2.55, 5.5).rotateX(-Math.PI / 2),
+      new THREE.PlaneGeometry(2.78, 5.5).rotateX(-Math.PI / 2),
       new THREE.MeshBasicMaterial({
-        map: radialTexture([
-          [0, 'rgba(0,0,0,0.85)'],
-          [0.55, 'rgba(0,0,0,0.55)'],
-          [1, 'rgba(0,0,0,0)'],
-        ]),
+        map: contactShadow(),
         transparent: true,
         depthWrite: false,
       })
@@ -397,16 +434,28 @@ export class GarageHall {
       const ring = (TURNTABLE_R / (TURNTABLE_R * 1.22)) * c;
       const glow = g.createRadialGradient(c, c, ring * 0.72, c, c, c);
       glow.addColorStop(0, 'rgba(255,255,255,0)');
-      glow.addColorStop(0.62, 'rgba(255,255,255,0.32)');
+      glow.addColorStop(0.56, 'rgba(255,255,255,0.17)');
       glow.addColorStop(0.68, 'rgba(255,255,255,0.05)');
       glow.addColorStop(1, 'rgba(255,255,255,0)');
       g.fillStyle = glow;
       g.fillRect(0, 0, s, s);
       g.strokeStyle = 'rgba(255,255,255,0.95)';
-      g.lineWidth = 4;
+      g.lineWidth = 3;
       g.beginPath();
       g.arc(c, c, ring, 0, Math.PI * 2);
       g.stroke();
+      // Machined inner lip and segmented markers share the accent texture.
+      g.translate(c, c);
+      g.strokeStyle = '#ffffff38';
+      g.lineWidth = 1.5;
+      g.beginPath();
+      g.arc(0, 0, ring - 24, 0, Math.PI * 2);
+      g.stroke();
+      for (let i = 0; i < 96; i++) {
+        g.rotate(Math.PI / 48);
+        g.fillStyle = i % 8 === 0 ? '#ffffff88' : '#ffffff30';
+        g.fillRect(ring - 19, -1, i % 8 === 0 ? 13 : 6, 2);
+      }
     });
     this.rings = instanced(
       new THREE.PlaneGeometry(TURNTABLE_R * 2.44, TURNTABLE_R * 2.44).rotateX(-Math.PI / 2),
@@ -439,17 +488,18 @@ export class GarageHall {
 
     // Bay plates on the wall
     const signs = labels.map((_, i) => {
-      const g = new THREE.PlaneGeometry(1.9, 0.475);
+      const g = new THREE.PlaneGeometry(3.35, 0.84);
       const uv = g.attributes.uv;
       for (let k = 0; k < uv.count; k++) uv.setY(k, (n - 1 - i + uv.getY(k)) / n);
-      return g.translate(bayX(i) + 0.35, 2.55, WALL_Z + 0.03);
+      return g.translate(bayX(i), 2.37, WALL_Z + 0.03);
     });
-    this.addStatic(
-      new THREE.Mesh(
-        mergeGeometries(signs),
-        new THREE.MeshBasicMaterial({ map: signAtlas(labels), transparent: true, depthWrite: false, color: 0xc9ced8 })
-      )
-    );
+    const signGeometry = mergeGeometries(signs);
+    this.signColors = new THREE.BufferAttribute(new Float32Array(n * 4 * 4), 4);
+    for (let k = 0; k < n * 4; k++) this.signColors.setXYZW(k, 0.75, 0.75, 0.75, 0.08);
+    signGeometry.setAttribute('color', this.signColors);
+    this.addStatic(new THREE.Mesh(signGeometry, new THREE.MeshBasicMaterial({
+      map: signAtlas(labels), transparent: true, depthWrite: false, vertexColors: true,
+    })));
   }
 
   addStatic(mesh) {
@@ -514,6 +564,12 @@ export class GarageHall {
       const ring = approach(this.ring[i], arrived, dt * 2.2, dt * 3);
       const lifting = this.lift?.bay === i;
       if (lifting) this.lift.t = Math.min(1, this.lift.t + dt / 0.7);
+      if (level !== this.level[i]) {
+        // Only the four vertices of a sign whose bay light is changing.
+        const opacity = 0.08 + 0.92 * level;
+        for (let k = 0; k < 4; k++) this.signColors.setW(i * 4 + k, opacity);
+        this.signColors.needsUpdate = true;
+      }
       if (level !== this.level[i] || ring !== this.ring[i] || lifting) {
         this.level[i] = level;
         this.ring[i] = ring;
