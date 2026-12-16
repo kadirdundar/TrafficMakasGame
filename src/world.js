@@ -1,3 +1,4 @@
+import { aggregateNormals, barrierConcrete, drawAsphalt, drawWheelPaths, paintStripe, pavementMask, shadePavement } from './roadSurface.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
@@ -901,18 +902,21 @@ const _reusableProfile = { c: 0, d1: 0, d2: 0 };
 // Each strip is widened to at least a pixel (plus half a pixel for the fade) and fades out over
 // its last pixel on each side; a line narrower than a pixel keeps its brightness by fading
 // instead (coverage = true width / drawn width), so it thins out evenly towards the horizon.
-function softenLineEdges(material, linePixel) {
+function softenLineEdges(material, linePixel, pool, beam) {
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uLinePixel = linePixel;
+    shader.uniforms.uPool = { value: pool };
+    shader.uniforms.uBeam = { value: beam };
     shader.vertexShader = shader.vertexShader
       .replace(
         '#include <common>',
-        '#include <common>\nattribute float aLineSide;\nattribute float aLineHalfWidth;\nuniform float uLinePixel;\nvarying float vLineAcross;\nvarying float vLineCover;'
+        '#include <common>\nattribute float aRoadX;\nvarying vec2 vRoad;\nattribute float aLineSide;\nattribute float aLineHalfWidth;\nuniform float uLinePixel;\nvarying float vLineAcross;\nvarying float vLineCover;'
       )
       .replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
         {
+          vRoad = vec2(aRoadX, -position.z);
           vec4 lineView = modelViewMatrix * vec4( transformed, 1.0 );
           float pixelM = uLinePixel * max( - lineView.z, 0.05 );
           float drawnHalf = max( aLineHalfWidth, pixelM ) + 0.5 * pixelM;
@@ -922,7 +926,18 @@ function softenLineEdges(material, linePixel) {
         }`
       );
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying float vLineAcross;\nvarying float vLineCover;')
+      .replace('#include <common>', `#include <common>
+        varying float vLineAcross;
+        varying float vLineCover;
+        varying vec2 vRoad;
+        uniform sampler2D uPool;
+        uniform vec3 uBeam;`)
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        // Same footprint and fade as the two projected headlight pools.
+        float lateral = vRoad.x - uBeam.x;
+        float low = texture2D(uPool, vec2(0.5 + lateral / 17.0, (vRoad.y - 1.5) / 53.5)).a;
+        float high = texture2D(uPool, vec2(0.5 + lateral / 20.0, (vRoad.y - 6.0) / 114.0)).a;
+        totalEmissiveRadiance += vColor.rgb * (low * uBeam.y + high * uBeam.z) * 1.65;`)
       .replace(
         '#include <alphatest_fragment>',
         `diffuseColor.a *= clamp( ( 1.0 - abs( vLineAcross ) ) / max( fwidth( vLineAcross ), 1e-4 ), 0.0, 1.0 ) * vLineCover;
@@ -1372,18 +1387,9 @@ export class HighwayWorld {
       return;
     }
 
-    // Clearer, brighter highway asphalt tone so road is clearly visible at night
-    ctx.fillStyle = '#2d3442';
-    ctx.fillRect(0, 0, 1024, 1024);
-
-    // Subtle asphalt grain noise & lighter tire wear tracks
-    for (let i = 0; i < 16000; i++) {
-      const x = Math.random() * 1024;
-      const y = Math.random() * 1024;
-      const v = 38 + Math.floor(Math.random() * 22);
-      ctx.fillStyle = `rgb(${v},${v + 3},${v + 8})`;
-      ctx.fillRect(x, y, 2, 3);
-    }
+    drawAsphalt(ctx);
+    const centers = mode === 'twoway' ? [-1.84, 1.84] : [-5.99, -1.98, 1.98, 5.99];
+    drawWheelPaths(ctx, ROAD_HALF_WIDTHS[mode] + 0.8, centers);
 
     if (mode === 'twoway') {
       // Plane is 2 * 4.6 + 1.6 = 10.8 m wide: px per metre
@@ -1431,7 +1437,7 @@ export class HighwayWorld {
     this.laneLineLength = roadLength;
     this.laneLineSegments = zSegments;
     const canvas = document.createElement('canvas');
-    canvas.width = 4; // the dash pattern only runs along the road
+    canvas.width = 16; // leave room for chips across the paint
     canvas.height = 1024;
     this.dashTexture = new THREE.CanvasTexture(canvas);
     this.dashTexture.wrapS = THREE.ClampToEdgeWrapping;
@@ -1439,6 +1445,9 @@ export class HighwayWorld {
     this.dashTexture.repeat.set(1, 22); // as the asphalt: one tile every 20 m
     this.dashTexture.anisotropy = 16;
     this.dashTexture.colorSpace = THREE.SRGBColorSpace;
+    this.solidTexture = this.dashTexture.clone();
+    this.solidTexture.source = new THREE.Source(canvas.cloneNode());
+    paintStripe(this.solidTexture, [[0, 1024]]);
     const lineMaterial = (map) =>
       new THREE.MeshStandardMaterial({
         vertexColors: true,
@@ -1457,8 +1466,9 @@ export class HighwayWorld {
     // Metres one pixel spans per metre of depth, for whichever camera draws the lines (the
     // mirror's included); set just before each draw
     const linePixel = { value: 0.001 };
-    this.laneLineMats = [lineMaterial(null), lineMaterial(this.dashTexture)];
-    this.laneLineMats.forEach((mat) => softenLineEdges(mat, linePixel));
+    this.laneLineMats = [lineMaterial(this.solidTexture), lineMaterial(this.dashTexture)];
+    this.lineBeam = new THREE.Vector3();
+    this.laneLineMats.forEach((mat) => softenLineEdges(mat, linePixel, this.lowBeamPool.material.map, this.lineBeam));
     this.laneLineMeshes = this.laneLineMats.map((mat) => {
       const mesh = new THREE.Mesh(new THREE.BufferGeometry(), mat);
       mesh.onBeforeRender = (renderer, _scene, camera) => {
@@ -1486,11 +1496,7 @@ export class HighwayWorld {
     solidMesh.visible = dashedMesh.visible = Boolean(layout);
     if (!layout) return;
 
-    const ctx = this.dashTexture.image.getContext('2d');
-    ctx.clearRect(0, 0, 4, 1024);
-    ctx.fillStyle = '#ffffff';
-    for (const [y0, y1] of layout.dashes) ctx.fillRect(0, y0, 4, y1 - y0);
-    this.dashTexture.needsUpdate = true;
+    paintStripe(this.dashTexture, layout.dashes);
 
     const color = new THREE.Color();
     const strips = (lines) => {
@@ -1504,6 +1510,8 @@ export class HighwayWorld {
         geo.setAttribute('aLineHalfWidth', new THREE.BufferAttribute(new Float32Array(count).fill(w / 2), 1));
         geo.rotateX(-Math.PI / 2);
         geo.translate(x, 0.01, -140); // as the road plane, so the dashes' v matches the asphalt's
+        // Pre-bend lateral coordinate, matching the curved headlight meshes.
+        geo.setAttribute('aRoadX', new THREE.BufferAttribute(new Float32Array(count).fill(x), 1));
         color.setHex(hex);
         const colors = new Float32Array(geo.attributes.position.count * 3);
         for (let i = 0; i < colors.length; i += 3) color.toArray(colors, i);
@@ -1545,6 +1553,9 @@ export class HighwayWorld {
     // three times a second at speed. How bright it is follows the weather (preset.lampPool).
     this.roadMat = new THREE.MeshStandardMaterial({
       map: this.roadTexture,
+      normalMap: aggregateNormals(roadLength),
+      normalScale: new THREE.Vector2(0.095, 0.095),
+      roughnessMap: pavementMask(roadLength),
       emissiveMap: this.roadTexture,
       emissive: 0xffc98c,
       emissiveIntensity: 0,
@@ -1552,6 +1563,7 @@ export class HighwayWorld {
       metalness: 0.25,
     });
 
+    this.roadMat.onBeforeCompile = shadePavement;
     const roadMesh = new THREE.Mesh(roadGeo, this.roadMat);
     this.scene.add(roadMesh);
     this.buildLaneMarkings(roadLength, zSegments);
@@ -1571,8 +1583,9 @@ export class HighwayWorld {
     this.scene.add(groundMesh);
 
     // Concrete Jersey Barriers on Left & Right Highway Edges (Subdivided along Z to follow curves)
+    this.barrierMap = barrierConcrete(roadLength);
     const barrierMat = new THREE.MeshStandardMaterial({
-      color: 0x333b48,
+      map: this.barrierMap,
       roughness: 0.75,
       metalness: 0.15,
     });
@@ -1582,6 +1595,13 @@ export class HighwayWorld {
     const rightBarrierGeo = new THREE.BoxGeometry(0.65, 0.95, roadLength, 1, 1, zSegments);
     rightBarrierGeo.translate(ROAD_HALF_WIDTH + 0.55, 0.47, -140);
     const barriersGeo = mergeGeometries([leftBarrierGeo, rightBarrierGeo]);
+    // Both walls use the same longitudinal direction, including the top caps.
+    const { position, uv, normal } = barriersGeo.attributes;
+    for (let i = 0; i < position.count; i++) {
+      const u = (roadLength / 2 - 140 - position.getZ(i)) / roadLength;
+      const v = normal.getY(i) > 0 ? 0.96 : (position.getY(i) + 0.005) / 0.95;
+      uv.setXY(i, u, v);
+    }
     leftBarrierGeo.dispose();
     rightBarrierGeo.dispose();
     const barriersMesh = new THREE.Mesh(barriersGeo, barrierMat);
@@ -1626,6 +1646,7 @@ export class HighwayWorld {
     this.setLaneMarkings(mode);
 
     const widthScale = (this.roadHalfWidth + 0.8) / (ROAD_HALF_WIDTH + 0.8);
+    this.roadMat.normalMap.repeat.x = 4 * widthScale;
     const road = this.roadCurvable;
     for (let i = 0; i < road.baseX.length; i++) road.baseX[i] = road.originalX[i] * widthScale;
     for (const b of this.barriers) {
@@ -2594,13 +2615,15 @@ export class HighwayWorld {
       this.worldDistM += speedMs * dt;
     }
 
-    // Scroll road texture UVs smoothly based on speed (m/s)
-    // 1 texture repeat is ~20 meters
-    this.scrollOffset += (speedMs * dt) / 20;
-    if (this.roadTexture) {
-      this.roadTexture.offset.y = this.scrollOffset;
-    }
-    if (this.dashTexture) this.dashTexture.offset.y = this.scrollOffset;
+    // Replay interpolates the continuous distance. Wrap only the sampled
+    // coordinates, together at the longest tile boundary (80 metres).
+    this.scrollOffset += speedMs * dt / 20;
+    const offset = this.scrollOffset % 4;
+    this.roadTexture.offset.y = offset;
+    this.roadMat.normalMap.offset.y = offset * 5;
+    this.roadMat.roughnessMap.offset.y = offset / 4;
+    this.barrierMap.offset.x = offset * 2;
+    this.dashTexture.offset.y = this.solidTexture.offset.y = offset;
 
     // Deform subdivided road, ground, and concrete Jersey barriers along the 3D curve & track elevation
     const isTrack = this.roadMode === 'track';
@@ -2786,6 +2809,7 @@ export class HighwayWorld {
     lowPool.opacity += (this.headlightPoolStrength - lowPool.opacity) * poolFade;
     const highPool = this.highBeamPool.material;
     highPool.opacity += ((highBeamActive ? this.headlightPoolStrength * 0.8 : 0) - highPool.opacity) * poolFade;
+    this.lineBeam.set(playerX, lowPool.opacity, highPool.opacity);
     this.lowBeamPool.visible = lowPool.opacity > 0.005;
     this.highBeamPool.visible = highPool.opacity > 0.005;
   }
