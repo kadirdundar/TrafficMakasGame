@@ -1,4 +1,4 @@
-import { aggregateNormals, barrierConcrete, drawAsphalt, drawWheelPaths, paintStripe, pavementMask, shadePavement } from './roadSurface.js';
+import { barrierConcrete, drawAsphalt, drawWheelPaths, paintStripe, pavementMask, shadePavement } from './roadSurface.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
@@ -1399,18 +1399,8 @@ export class HighwayWorld {
       ctx.fillStyle = '#3b3a36';
       ctx.fillRect(0, 0, px(-ROAD_HALF_WIDTHS.twoway), 1024);
       ctx.fillRect(px(ROAD_HALF_WIDTHS.twoway), 0, 1024, 1024);
-      // Edge and centre lines: LANE_LINES.twoway, drawn as strips (buildLaneMarkings)
-      return;
     }
-
-    // Edge lines and lane dividers: LANE_LINES.highway, drawn as strips (buildLaneMarkings)
-
-    // Red/White Curb Rumble Strips at extreme edges
-    for (let y = 0; y < 1024; y += 64) {
-      ctx.fillStyle = (y / 64) % 2 === 0 ? '#dc2626' : '#f1f5f9';
-      ctx.fillRect(12, y, 26, 64);
-      ctx.fillRect(1024 - 38, y, 26, 64);
-    }
+    // Highway and two-way markings are separate strips (buildLaneMarkings).
   }
 
   createRoadCanvasTexture() {
@@ -1553,10 +1543,7 @@ export class HighwayWorld {
     // three times a second at speed. How bright it is follows the weather (preset.lampPool).
     this.roadMat = new THREE.MeshStandardMaterial({
       map: this.roadTexture,
-      normalMap: aggregateNormals(roadLength),
-      normalScale: new THREE.Vector2(0.095, 0.095),
       roughnessMap: pavementMask(roadLength),
-      emissiveMap: this.roadTexture,
       emissive: 0xffc98c,
       emissiveIntensity: 0,
       roughness: 0.38,
@@ -1646,7 +1633,6 @@ export class HighwayWorld {
     this.setLaneMarkings(mode);
 
     const widthScale = (this.roadHalfWidth + 0.8) / (ROAD_HALF_WIDTH + 0.8);
-    this.roadMat.normalMap.repeat.x = 4 * widthScale;
     const road = this.roadCurvable;
     for (let i = 0; i < road.baseX.length; i++) road.baseX[i] = road.originalX[i] * widthScale;
     for (const b of this.barriers) {
@@ -2620,7 +2606,6 @@ export class HighwayWorld {
     this.scrollOffset += speedMs * dt / 20;
     const offset = this.scrollOffset % 4;
     this.roadTexture.offset.y = offset;
-    this.roadMat.normalMap.offset.y = offset * 5;
     this.roadMat.roughnessMap.offset.y = offset / 4;
     this.barrierMap.offset.x = offset * 2;
     this.dashTexture.offset.y = this.solidTexture.offset.y = offset;
