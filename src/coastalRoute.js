@@ -149,7 +149,9 @@ export function createHorizon(keep) {
     );
   };
   const mesh = new THREE.Mesh(geometry, mat);
-  mesh.position.y = 50;
+  // The water starts at row 69, 21 texels below the centre, at 2 m/texel.
+  // Put that line at road level, just below the driver's eye.
+  mesh.position.y = (69 - 48) * 2;
   mesh.renderOrder = 100;
   const row = (key) => key === 'day' ? 2 / 3 : key === 'sunset' ? 1 / 3 : 0;
   mesh.setSky = (a, b = a, t = 0) => {
