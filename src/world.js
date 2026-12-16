@@ -432,6 +432,15 @@ function createTunnelTileTexture() {
     ctx.stroke();
   }
 
+  // Bake ceiling shade, lamp highlights and road grime into the existing tiles.
+  const shade = ctx.createLinearGradient(0, 0, 0, 512);
+  shade.addColorStop(0, 'rgba(25,29,40,0.46)');
+  shade.addColorStop(0.27, 'rgba(255,232,188,0.09)');
+  shade.addColorStop(0.66, 'rgba(41,42,47,0.05)');
+  shade.addColorStop(1, 'rgba(24,21,18,0.58)');
+  ctx.fillStyle = shade;
+  ctx.fillRect(0, 0, 512, 512);
+
   const tex = new THREE.CanvasTexture(canvas);
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
@@ -823,21 +832,98 @@ function drawHighwayGantryCanvas(ctx, textMain, textSub) {
   }
 }
 
-function createHighwayGantryAtlas(signTexts) {
-  const rowH = 256;
+// Pack the city into the bottom quarter of the existing 1024 x 768 sign atlas.
+// Eight facades share the signs' material and draw batch. No individual window meshes.
+const FACADE_COUNT = 8;
+function drawFacade(ctx, style) {
+  const glass = style % 3 === 0;
+  const columns = glass ? 6 : 4;
+  const pitch = 108 / columns;
+  const wall = ctx.createLinearGradient(0, 0, 0, 192);
+  wall.addColorStop(0, ['#8799af', '#9fabb2', '#78808c', '#667d95'][style % 4]);
+  wall.addColorStop(1, '#303c50');
+  ctx.fillStyle = wall;
+  ctx.fillRect(0, 0, 128, 192);
+  ctx.fillStyle = '#384657';
+  ctx.fillRect(0, 0, 128, 9);
+  ctx.fillRect(0, 174, 128, 18);
+  for (let floor = 0; floor < 10; floor++) {
+    const y = 13 + floor * 16;
+    ctx.fillStyle = 'rgba(12,21,32,0.35)';
+    ctx.fillRect(6, y - 2, 116, 2);
+    for (let col = 0; col < columns; col++) {
+      const x = 11 + col * pitch;
+      const w = pitch - (glass ? 2 : 7);
+      const h = glass ? 13 : 10;
+      // Stable occupancy when the road is rebuilt. Only lit rooms use warm colours.
+      const key = (style + 1) * 103 + floor * 23 + col * 7;
+      const lit = (key * key + 17 * key + style) % 41 < 7;
+      ctx.fillStyle = lit ? (key % 2 ? '#f8c77f' : '#c99666') : ['#26384b', '#445973', '#243143'][key % 3];
+      ctx.fillRect(x, y, w, h);
+      ctx.fillStyle = 'rgba(13,23,34,0.55)';
+      ctx.fillRect(x + w * 0.55, y, 1, h);
+      ctx.fillRect(x, y, w, 2);
+    }
+  }
+}
+
+function createRoadsideAtlas(signTexts, includeCity) {
   const canvas = document.createElement('canvas');
   canvas.width = 1024;
-  canvas.height = rowH * signTexts.length;
+  canvas.height = 768;
+  const rowCount = signTexts.length + (includeCity ? 1 : 0);
+  const rowH = canvas.height / rowCount;
   const ctx = canvas.getContext('2d');
   signTexts.forEach(([t1, t2], i) => {
     ctx.save();
     ctx.translate(0, i * rowH);
+    ctx.scale(1, rowH / 256);
     drawHighwayGantryCanvas(ctx, t1, t2);
     ctx.restore();
   });
+  for (let i = 0; includeCity && i < FACADE_COUNT; i++) {
+    ctx.save();
+    ctx.translate(i * 128, canvas.height - rowH);
+    ctx.scale(1, rowH / 192);
+    drawFacade(ctx, i);
+    ctx.restore();
+  }
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
-  return { tex, rowCount: signTexts.length, height: canvas.height };
+  return { tex, rowCount, height: canvas.height };
+}
+
+function cityBlock(width, floors, style, atlas) {
+  const geo = new THREE.BoxGeometry(width, floors * 3.2, 10);
+  if (!atlas) return geo;
+  const { uv, normal } = geo.attributes;
+  for (let i = 0; i < uv.count; i++) {
+    const side = normal.getX(i) !== 0;
+    const tile = (style + (side ? 3 : 0)) % FACADE_COUNT;
+    // Leave a gutter between atlas cells. Shorter blocks show fewer floors.
+    const u = (tile + (6 + uv.getX(i) * 116) / 128) / FACADE_COUNT;
+    const y = normal.getY(i) ? 6 : 6 + (1 - uv.getY(i)) * (floors * 16 + 6);
+    uv.setXY(i, u, (1 - y / 192) / atlas.rowCount);
+  }
+  return geo;
+}
+
+function shadeCity(material, atlas, night) {
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.cityNight = night;
+    shader.fragmentShader = 'uniform float cityNight;\n' + shader.fragmentShader.replace(
+      '#include <map_fragment>',
+      `#include <map_fragment>
+      if (vMapUv.y < ${(1 / atlas.rowCount).toFixed(7)}) {
+        vec3 facade = diffuseColor.rgb;
+        float lamp = clamp((facade.r - facade.b) * 1.7, 0.0, 1.0);
+        vec3 dark = facade * vec3(0.033, 0.052, 0.088) + lamp * vec3(0.39, 0.22, 0.096);
+        vec3 day = mix(facade * 0.69, vec3(0.085, 0.136, 0.19), lamp);
+        diffuseColor.rgb = mix(day, dark, cityNight);
+      }`
+    );
+  };
+  material.customProgramCacheKey = () => 'roadside-' + atlas.rowCount;
 }
 
 function createTrackRunoffTexture() {
@@ -1699,14 +1785,17 @@ export class HighwayWorld {
       ['ANKARA / KOCAELİ', 'SOL ŞERİT SÜREKLİ İŞGAL EDİLEMEZ'],
       ['FSM KÖPRÜSÜ  •  LEVENT', 'HIZ SINIRI 120 KM/S  •  RADAR KONTROL'],
     ];
-    const gantryAtlas = createHighwayGantryAtlas(signTexts);
+    const includeCity = this.roadMode === 'highway';
+    const gantryAtlas = createRoadsideAtlas(signTexts, includeCity);
     keep(gantryAtlas.tex);
     const gantrySignMat = keep(new THREE.MeshBasicMaterial({ map: gantryAtlas.tex }));
 
-    // Every building shares one material (they were identical per-building copies)
-    const buildingMat = keep(new THREE.MeshStandardMaterial({
-      color: 0x0d1320,
-      roughness: 0.85,
+    this.cityNight = { value: this.nightLevel };
+    // Two-way roads have no overhead signs. Keep their silhouettes untextured
+    // so the renderer never has to upload the atlas just for buildings.
+    if (includeCity) shadeCity(gantrySignMat, gantryAtlas, this.cityNight);
+    const buildingMat = includeCity ? gantrySignMat : keep(new THREE.MeshStandardMaterial({
+      color: 0x0d1320, roughness: 0.85,
     }));
 
     // Shared tunnel materials
@@ -2189,19 +2278,15 @@ export class HighwayWorld {
       const highwayGroup = new THREE.Group();
       const buildingParts = [];
 
-      // Distant City Buildings Silhouette
-      [-1, 1].forEach((side) => {
-        const bHeight = 14 + ((i * 7 + (side > 0 ? 3 : 0)) % 28);
-        const bWidth = 8 + (i % 5) * 2;
-        buildingParts.push(
-          placed(
-            new THREE.BoxGeometry(bWidth, bHeight, 10),
-            side * (26 + (i % 4) * 7),
-            bHeight / 2 - 0.5,
-            0
-          )
-        );
-      });
+      // Stagger opposite sides independently without adding blocks or faces.
+      for (const side of [-1, 1]) {
+        const id = i + (side > 0 ? 19 : 0);
+        const floors = 4 + ((id * 5 + i * i) % 7);
+        const width = 9 + ((id * 3) % 8);
+        const setback = 26 + ((id * 13 + i * i) % 26);
+        const block = cityBlock(width, floors, id, includeCity ? gantryAtlas : null);
+        buildingParts.push(placed(block, side * setback, floors * 1.6 - 0.5, 0));
+      }
 
       highwayGroup.add(new THREE.Mesh(hwPoleGeo, poleMat));
       highwayGroup.add(new THREE.Mesh(hwBulbGeo, lampGlowMat));
@@ -2450,6 +2535,7 @@ export class HighwayWorld {
     }
     // 0 day … 1 night: how far the lamps are lit (part way during a day/night fade)
     this.nightLevel = preset.streetlightsOn ? 1 : 0;
+    this.cityNight.value = this.nightLevel;
 
     // Recoloured in place: a new fog object makes every fogged material look up its shader
     // program again (and the day/night fade calls this half way through, while driving)
@@ -2538,6 +2624,7 @@ export class HighwayWorld {
     const lit = (p) => (p.streetlightsOn ? 1 : 0);
     const mid = THREE.MathUtils.smoothstep(t, 0.3, 0.7);
     this.nightLevel = lerp(lit(a), lit(b), mid);
+    this.cityNight.value = this.nightLevel;
     this.lampFixtures.forEach((mat) => mat.color.setHex(0x64748b).lerp(this._blendTmp.setHex(0xffdf99), this.nightLevel));
     // Where the sun stands through the fade (physics.js → updateShadowSun); one object, reused
     const sb = (this._sunBlend ??= { from: '', to: '', t: 0 });
