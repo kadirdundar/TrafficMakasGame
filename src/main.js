@@ -4,6 +4,7 @@ import { CarCockpit, AMBIENT_COLORS } from './cockpit.js';
 import { CarShadows } from './carShadows.js';
 import { DrawBatcher } from './drawBatcher.js';
 import { LUXURY_SPEC } from './vehicleModels.js';
+import { BRIDGE_START, TUNNEL_START } from './coastalRoute.js';
 import { HighwayWorld, MIRROR_SKIP_LAYER, ROAD_MODES } from './world.js';
 import { TrafficManager } from './traffic.js';
 import { RoadClosures } from './roadClosures.js';
@@ -439,8 +440,7 @@ class OtobanMakasGame {
     if (params.has('fps')) this.hud.toggleFpsMeter();
     if (params.has('perf')) this.perfProbe.arm();
     this.perfProbe.bindSecretTap(document.querySelector('.garage-logo'));
-    if (params.has('tunel')) this.multiplayer.localWorldDistM = 5440;
-    if (params.has('kopru')) this.multiplayer.localWorldDistM = 12440;
+    this.routePreview = params.has('kopru') ? 'bridge' : params.has('tunel') ? 'tunnel' : null;
 
     this.menuUI.bindEvents();
     this.input.setupAppMode();
@@ -680,6 +680,15 @@ class OtobanMakasGame {
     this.comboTimer = 0;
     this.tripDistanceKm = 0;
     this.roadClosures?.reset();
+    if (!this.multiplayer.connected) {
+      const highway = this.traffic.roadMode === 'highway';
+      if (highway || (this.routePreview && this.traffic.roadMode === 'twoway')) {
+        let start = 0;
+        if (this.routePreview === 'tunnel') start = highway ? TUNNEL_START - 60 : 5440;
+        if (this.routePreview === 'bridge') start = highway ? BRIDGE_START - 60 : 12440;
+        this.multiplayer.localWorldDistM = this.world.worldDistM = start;
+      }
+    }
     if (this.dayCycle && !this.multiplayer?.connected) {
       // A new drive starts in the picked weather, wherever the last one's day had got to
       if (this.world.weatherKey !== this.chosenWeather || this.world.lightTarget) {

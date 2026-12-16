@@ -1,3 +1,7 @@
+import {
+  ROUTE_LENGTH, BRIDGE_START, BRIDGE_END, TOWER_INSET, TUNNEL_START, TUNNEL_END,
+  routeDistance, coastalProfileDistance, createHorizon, createSuspensionBridge, paintTrees, treePanel, bank,
+} from './coastalRoute.js';
 import { barrierConcrete, drawAsphalt, drawWheelPaths, paintStripe, pavementMask, shadePavement } from './roadSurface.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -124,7 +128,8 @@ const LANE_LINES = {
   },
 };
 
-export const ZONE_CYCLE_LENGTH = 15000;
+export const ZONE_CYCLE_LENGTH = ROUTE_LENGTH;
+const TWO_WAY_CYCLE = 15000;
 
 // Intercity İstanbul Park Grand Prix Circuit: 4800m Full 14-Turn Counter-Clockwise Layout
 // Curvature kappa (1/m): negative = Left turn (8 lefts), positive = Right turn (6 rights)
@@ -207,7 +212,13 @@ export function getTrackSectionAt(s) {
 
 export function getZoneAt(trackDistM, roadMode = 'highway') {
   if (roadMode === 'track') return 'track';
-  const s = ((trackDistM % ZONE_CYCLE_LENGTH) + ZONE_CYCLE_LENGTH) % ZONE_CYCLE_LENGTH;
+  if (roadMode === 'highway') {
+    const s = routeDistance(trackDistM);
+    if (s >= BRIDGE_START && s < BRIDGE_END) return 'bridge';
+    if (s >= TUNNEL_START && s < TUNNEL_END) return 'tunnel';
+    return 'highway';
+  }
+  const s = ((trackDistM % TWO_WAY_CYCLE) + TWO_WAY_CYCLE) % TWO_WAY_CYCLE;
   if (s >= 5500 && s < 6700) return 'tunnel';
   if (s >= 12500 && s < 14000) return 'bridge';
   return 'highway';
@@ -884,8 +895,14 @@ function createRoadsideAtlas(signTexts, includeCity) {
   for (let i = 0; includeCity && i < FACADE_COUNT; i++) {
     ctx.save();
     ctx.translate(i * 128, canvas.height - rowH);
-    ctx.scale(1, rowH / 192);
+    ctx.scale(1, rowH / 384);
     drawFacade(ctx, i);
+    ctx.restore();
+  }
+  if (includeCity) {
+    ctx.save();
+    ctx.translate(0, canvas.height - rowH / 2);
+    paintTrees(ctx);
     ctx.restore();
   }
   const tex = new THREE.CanvasTexture(canvas);
@@ -903,18 +920,21 @@ function cityBlock(width, floors, style, atlas) {
     // Leave a gutter between atlas cells. Shorter blocks show fewer floors.
     const u = (tile + (6 + uv.getX(i) * 116) / 128) / FACADE_COUNT;
     const y = normal.getY(i) ? 6 : 6 + (1 - uv.getY(i)) * (floors * 16 + 6);
-    uv.setXY(i, u, (1 - y / 192) / atlas.rowCount);
+    uv.setXY(i, u, (1 - y / 384) / atlas.rowCount);
   }
   return geo;
 }
 
 function shadeCity(material, atlas, night) {
+  material.alphaTest = 0.46;
   material.onBeforeCompile = (shader) => {
     shader.uniforms.cityNight = night;
     shader.fragmentShader = 'uniform float cityNight;\n' + shader.fragmentShader.replace(
       '#include <map_fragment>',
       `#include <map_fragment>
-      if (vMapUv.y < ${(1 / atlas.rowCount).toFixed(7)}) {
+      if (vMapUv.y < 0.125) {
+        diffuseColor.rgb *= mix(vec3(1.0), vec3(0.12, 0.17, 0.29), cityNight);
+      } else if (vMapUv.y < ${(1 / atlas.rowCount).toFixed(7)}) {
         vec3 facade = diffuseColor.rgb;
         float lamp = clamp((facade.r - facade.b) * 1.7, 0.0, 1.0);
         vec3 dark = facade * vec3(0.033, 0.052, 0.088) + lamp * vec3(0.39, 0.22, 0.096);
@@ -1183,11 +1203,12 @@ export class HighwayWorld {
   }
 
   // Sparse Highway Curve Profile:
-  // Every 1500m segment consists of:
+  // Each 1500 m profile segment (before coastal remapping) consists of:
   // - 1050m of 100% DEAD-STRAIGHT highway (zero curvature, zero slope change)
   // - 450m of a smooth C2-continuous sweeping turn (alternating right on even segments, left on odd segments)
   evalRoadProfile(s) {
     if (this.roadMode === 'track') return this.evalTrackProfile(s);
+    if (this.roadMode === 'highway') s = coastalProfileDistance(s);
     const segLen = 1500.0;
     const straightLen = 1050.0;
     const curveLen = 450.0; // segLen - straightLen
@@ -1220,6 +1241,7 @@ export class HighwayWorld {
 
   evalRoadCenterX(s) {
     if (this.roadMode === 'track') return this.evalTrackCenterX(s);
+    if (this.roadMode === 'highway') s = coastalProfileDistance(s);
     const segLen = 1500.0;
     const straightLen = 1050.0;
     const curveLen = 450.0;
@@ -1241,6 +1263,7 @@ export class HighwayWorld {
 
   evalRoadDeriv1(s) {
     if (this.roadMode === 'track') return this.evalTrackDeriv1(s);
+    if (this.roadMode === 'highway') s = coastalProfileDistance(s);
     const segLen = 1500.0;
     const straightLen = 1050.0;
     const curveLen = 450.0;
@@ -1260,6 +1283,7 @@ export class HighwayWorld {
 
   evalRoadDeriv2(s) {
     if (this.roadMode === 'track') return this.evalTrackDeriv2(s);
+    if (this.roadMode === 'highway') s = coastalProfileDistance(s);
     const segLen = 1500.0;
     const straightLen = 1050.0;
     const curveLen = 450.0;
@@ -1747,6 +1771,10 @@ export class HighwayWorld {
     // Rebuild the roadside segments where the current ones are
     const zs = this.sceneryItems.map((seg) => seg.position.z);
     for (const seg of this.sceneryItems) this.scene.remove(seg);
+    if (this.horizon) {
+      this.scene.remove(this.horizon, this.suspensionBridge);
+      this.horizon = this.suspensionBridge = null;
+    }
     for (const d of this._sceneryDisposables) d.dispose();
     this._sceneryDisposables.clear();
     this.sceneryItems = [];
@@ -1793,7 +1821,16 @@ export class HighwayWorld {
     this.cityNight = { value: this.nightLevel };
     // Two-way roads have no overhead signs. Keep their silhouettes untextured
     // so the renderer never has to upload the atlas just for buildings.
-    if (includeCity) shadeCity(gantrySignMat, gantryAtlas, this.cityNight);
+    if (includeCity) {
+      shadeCity(gantrySignMat, gantryAtlas, this.cityNight);
+      this.horizon = createHorizon(keep);
+      this.suspensionBridge = createSuspensionBridge(half, keep);
+      for (const mesh of [this.horizon, this.suspensionBridge]) {
+        mesh.layers.set(MIRROR_SKIP_LAYER);
+        this.scene.add(mesh);
+      }
+      this.suspensionBridge.visible = false;
+    }
     const buildingMat = includeCity ? gantrySignMat : keep(new THREE.MeshStandardMaterial({
       color: 0x0d1320, roughness: 0.85,
     }));
@@ -2290,7 +2327,20 @@ export class HighwayWorld {
 
       highwayGroup.add(new THREE.Mesh(hwPoleGeo, poleMat));
       highwayGroup.add(new THREE.Mesh(hwBulbGeo, lampGlowMat));
+      if (includeCity) buildingParts.push(bank(-1), bank(1));
       const buildings = new THREE.Mesh(mergeAndDispose(buildingParts), buildingMat);
+      if (includeCity) {
+        // Swap the same batched slot at the segment boundary, including replay seeks.
+        const coast = mergeAndDispose([bank(1), treePanel(i, 1, 18 + i % 7)]);
+        const forest = mergeAndDispose([
+          bank(-1), bank(1), treePanel(i, 1, 18 + i % 5), treePanel(i + 3, -1, 19 + i % 4),
+          treePanel(i + 5, 1, 29), treePanel(i + 6, -1, 31),
+        ]);
+        const city = buildings.geometry;
+        buildings.userData.batchGeometries = [city, coast, forest];
+        segGroup.landscape = { mesh: buildings, city, coast, forest };
+        buildings.geometry = coast;
+      }
       buildings.layers.set(MIRROR_SKIP_LAYER);
       highwayGroup.add(buildings);
 
@@ -2298,8 +2348,10 @@ export class HighwayWorld {
       // Overhead Highway Gantry Sign every 6 segments
       if (i % 6 === 2 && !twoWay) {
         const signIdx = Math.floor(i / 6) % signTexts.length;
-        highwayGroup.add(new THREE.Mesh(gantryFrameGeo, poleMat));
-        highwayGroup.add(new THREE.Mesh(gantrySignGeos[signIdx], gantrySignMat));
+        const gantry = new THREE.Group();
+        gantry.add(new THREE.Mesh(gantryFrameGeo, poleMat), new THREE.Mesh(gantrySignGeos[signIdx], gantrySignMat));
+        highwayGroup.add(gantry);
+        segGroup.gantry = gantry;
       }
       segGroup.add(highwayGroup);
       segGroup.highwayGroup = highwayGroup;
@@ -2332,15 +2384,20 @@ export class HighwayWorld {
       // --- C. BRIDGE GROUP ---
       const bridgeGroup = new THREE.Group();
       bridgeGroup.add(new THREE.Mesh(bridgeRailingGeo, poleMat));
-      bridgeGroup.add(new THREE.Mesh(bridgeCableGeo, bridgeCableMat));
-      bridgeGroup.add(new THREE.Mesh(bridgeWaterGeo, bridgeWaterMat));
+      if (!includeCity) {
+        bridgeGroup.add(new THREE.Mesh(bridgeCableGeo, bridgeCableMat));
+        bridgeGroup.add(new THREE.Mesh(bridgeWaterGeo, bridgeWaterMat));
+      }
 
       // Bridge Pylon (Suspension Tower) Group
       const pylonGroup = new THREE.Group();
-      pylonGroup.add(new THREE.Mesh(bridgePylonGeo, bridgePylonMat));
-      pylonGroup.add(new THREE.Mesh(bridgePylonNeonGeo, bridgeNeonRedMat));
+      if (!includeCity) {
+        pylonGroup.add(new THREE.Mesh(bridgePylonGeo, bridgePylonMat));
+        pylonGroup.add(new THREE.Mesh(bridgePylonNeonGeo, bridgeNeonRedMat));
+      }
       const bridgeSign = new THREE.Mesh(bridgeSignGeo, bridgeSignMat);
-      bridgeSign.position.set(0, 9.2, -1.4);
+      if (includeCity) bridgeSign.position.set(0, 10, 11.6);
+      else bridgeSign.position.set(0, 9.2, -1.4);
       pylonGroup.add(bridgeSign);
       pylonGroup.visible = false;
       bridgeGroup.add(pylonGroup);
@@ -2534,6 +2591,7 @@ export class HighwayWorld {
       this.environmentKey = null; // let setEnvironment below put the preset's back
     }
     // 0 day … 1 night: how far the lamps are lit (part way during a day/night fade)
+    this.horizon?.setSky(preset.key);
     this.nightLevel = preset.streetlightsOn ? 1 : 0;
     this.cityNight.value = this.nightLevel;
 
@@ -2632,6 +2690,7 @@ export class HighwayWorld {
     sb.to = toKey;
     sb.t = t;
     this.sunBlend = sb;
+    this.horizon?.setSky(fromKey, toKey, t);
     this.setBlendEnvironment(fromKey, toKey, t);
   }
 
@@ -2756,9 +2815,14 @@ export class HighwayWorld {
     const totalSpan = this.sceneryItems.length * 20; // 360m loop
     const half = this.roadHalfWidth;
     for (const seg of this.sceneryItems) {
-      seg.position.z += speedMs * dt;
-      if (seg.position.z > 45) {
-        seg.position.z -= totalSpan;
+      if (seg.landscape) {
+        // Anchor each segment at the centre of its 20 m cell, even after
+        // jumping to a replay frame or joining a multiplayer room.
+        const z = this.worldDistM + 30 - seg.segIndex * 20;
+        seg.position.z = z - totalSpan * Math.ceil((z - 45) / totalSpan);
+      } else {
+        seg.position.z += speedMs * dt;
+        if (seg.position.z > 45) seg.position.z -= totalSpan;
       }
       seg.position.x = this.getCurveOffsetAtZ(seg.position.z);
       seg.position.y = isTrack ? this.getElevationOffsetAtZ(seg.position.z) : 0;
@@ -2769,7 +2833,13 @@ export class HighwayWorld {
 
       // Zone visibility per segment
       const trackS = this.worldDistM - seg.position.z;
-      const s = ((trackS % ZONE_CYCLE_LENGTH) + ZONE_CYCLE_LENGTH) % ZONE_CYCLE_LENGTH;
+      const s = seg.landscape ? routeDistance(trackS) : ((trackS % TWO_WAY_CYCLE) + TWO_WAY_CYCLE) % TWO_WAY_CYCLE;
+      if (seg.landscape) {
+        const land = seg.landscape;
+        // Leave a clear sightline down the approach to the first tower.
+        if (seg.gantry) seg.gantry.visible = (s > 40 && s < 2000) || s >= BRIDGE_END;
+        land.mesh.geometry = s < BRIDGE_START ? land.coast : s < TUNNEL_END ? land.city : land.forest;
+      }
       const zone = getZoneAt(trackS, this.roadMode);
 
       const isTunnel = zone === 'tunnel';
@@ -2837,10 +2907,12 @@ export class HighwayWorld {
       }
 
       if (isTunnel) {
-        const isPortal = (s >= 5500 && s < 5520) || (s >= 6680 && s < 6700);
+        const isPortal = seg.landscape ? s < TUNNEL_START + 20 || s >= TUNNEL_END - 20
+          : s < 5520 || s >= 6680;
         if (seg.portalGroup) seg.portalGroup.visible = isPortal;
       } else if (isBridge) {
-        const isPylon = (s >= 12520 && s < 12540) || (s >= 13420 && s < 13440);
+        const isPylon = seg.landscape ? s >= BRIDGE_START + TOWER_INSET && s < BRIDGE_START + TOWER_INSET + 20
+          : (s >= 12520 && s < 12540) || (s >= 13420 && s < 13440);
         if (seg.pylonGroup) seg.pylonGroup.visible = isPylon;
       }
     }
@@ -2848,6 +2920,18 @@ export class HighwayWorld {
     // Update player zone environment & lighting transitions
     const playerZone = getZoneAt(this.worldDistM, this.roadMode);
     this.currentZone = playerZone;
+    if (this.horizon) {
+      const s = routeDistance(this.worldDistM);
+      this.horizon.rotation.y = Math.atan(d0);
+      this.horizon.visible = s < TUNNEL_START + 50 || s > TUNNEL_END - 340;
+      const bridge = this.suspensionBridge;
+      bridge.visible = s >= 1910 && s < BRIDGE_END + 80;
+      if (bridge.visible) {
+        const z = s - BRIDGE_START;
+        bridge.position.set(this.getCurveOffsetAtZ(z), 0, z);
+        bridge.rotation.y = this.getCurveYawAtZ(z);
+      }
+    }
 
     const preset = WEATHER_PRESETS[this.weatherKey] || WEATHER_PRESETS.night;
     this.setEnvironment(playerZone === 'tunnel' ? 'tunnel' : this.blendEnvKey ?? preset.key);
@@ -2867,7 +2951,7 @@ export class HighwayWorld {
       this.hemiLight.color.lerp(light.dirColorObj, dt * 3.5);
       this.dirLight.intensity = THREE.MathUtils.lerp(this.dirLight.intensity, light.dirIntensity, dt * 3.5);
     } else {
-      if (this.groundMesh) this.groundMesh.visible = true;
+      if (this.groundMesh) this.groundMesh.visible = !this.horizon;
       this.ambientLight.color.lerp(light.ambientColorObj, dt * 3.5);
       this.ambientLight.intensity = THREE.MathUtils.lerp(this.ambientLight.intensity, light.ambientIntensity, dt * 3.5);
       this.hemiLight.color.lerp(light.dirColorObj, dt * 3.5);

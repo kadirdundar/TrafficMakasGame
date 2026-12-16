@@ -533,6 +533,8 @@ export function updatePhysics(g, dt) {
   const speedFovBoost = Math.max(0, (g.speedKmh - 100) / 200) * 11;
   const accelFovKick = g.accelFeel * 5;
   g.camera.fov = THREE.MathUtils.lerp(g.camera.fov, preset.baseFov + speedFovBoost + accelFovKick, dt * 6);
+  // See the real towers down the long straight, without extending the mirror pass.
+  g.camera.far = g.world.suspensionBridge?.visible ? 1350 : 360;
   g.camera.updateProjectionMatrix();
 
   // 7. Continuous High-Speed Scoring, Odometer & Combo Decay
