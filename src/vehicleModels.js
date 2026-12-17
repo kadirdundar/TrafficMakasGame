@@ -495,9 +495,19 @@ function rimDisc(radius, designKey) {
   return g;
 }
 
-function addWheels(parts, wheels, r, tw, designKey) {
+function addWheels(parts, wheels, r, tw, designKey, detail = 0) {
   const rimR = r * 0.74;
   for (const [x, z] of wheels) {
+    if (detail) {
+      parts.trim.push(cyl(r, tw, x, r, z, 'x', detail === 3 ? 6 : 12));
+      if (detail === 2) {
+        // Plain wheel faces for the small rear-view mirror.
+        const side = Math.sign(x);
+        parts.rim.push(new THREE.CircleGeometry(rimR, 10)
+          .rotateY(side * Math.PI / 2).translate(x + side * (tw / 2 + 0.006), r, z));
+      }
+      continue;
+    }
     const sx = Math.sign(x);
     parts.trim.push(cyl(r, tw, x, r, z, 'x', 18));
     // Slightly rounded sidewall shoulder
@@ -596,7 +606,14 @@ function addRoadPools(P, frontZ, rearZ, width) {
   P.poolR.push(roadPool(width * 1.5, 4.4, rearZ + 1.3));
 }
 
-function buildCar(spec, S, blackRoof, rimDesign) {
+// Distant bodies reuse the same profiles and axle positions, with fewer curve
+// samples and no small fittings. They are built once per silhouette, never per frame.
+function profileOptions(bevel, detail) {
+  if (!detail) return { bevel };
+  return detail === 3 ? { bevel: 0, segs: 2 } : { bevel, bevelSegs: 1, segs: 3 };
+}
+
+function buildCar(spec, S, blackRoof, rimDesign, detail = 0) {
   const P = newParts();
   const L = spec.length;
   const W = spec.width;
@@ -644,7 +661,7 @@ function buildCar(spec, S, blackRoof, rimDesign) {
       s.quadraticCurveTo(f, gc, f + 0.18, gc);
     },
     bodyW,
-    { bevel: 0.05 }
+    profileOptions(0.05, detail)
   );
   // Normals are taken from the untapered extrusion: the side panels are single large polygons,
   // so tapered normals would smear into dark diagonal wedges across the fenders.
@@ -672,7 +689,7 @@ function buildCar(spec, S, blackRoof, rimDesign) {
       s.quadraticCurveTo(cx, cy, cEnd, gBase);
     },
     glassW,
-    { bevel: 0.035 }
+    profileOptions(0.035, detail)
   );
   P.glass.push(smooth(deformX(greenhouse, glassTaper(gBase))));
 
@@ -687,7 +704,7 @@ function buildCar(spec, S, blackRoof, rimDesign) {
       s.lineTo(r1, H - 0.05);
     },
     topW + 0.03,
-    { bevel: 0.02 }
+    profileOptions(0.02, detail)
   );
   roofParts.push(smooth(roofCap));
 
@@ -703,7 +720,7 @@ function buildCar(spec, S, blackRoof, rimDesign) {
         s.lineTo(p0, H);
       },
       glassW + 0.03,
-      { bevel: 0.03 }
+      profileOptions(0.03, detail)
     );
     P.body.push(smooth(deformX(panel, glassTaper(gBase))));
   }
@@ -715,12 +732,21 @@ function buildCar(spec, S, blackRoof, rimDesign) {
     [[-wx, fw], [wx, fw], [-wx, rw], [wx, rw]],
     r,
     tw,
-    rimDesign
+    rimDesign,
+    detail
   );
   const linerW = 2 * (wx - tw / 2) - 0.02;
   [fw, rw].forEach((az) => {
     P.trim.push(box(linerW, ar + 0.05, ar * 1.9, 0, r - 0.05 + (ar + 0.05) / 2, az));
   });
+  if (detail) {
+    P.glass.push(box(W * 0.54, 0.17, 0.06, 0, gc + 0.21, f + 0.01));
+    if (S.van) {
+      for (const side of [-1, 1]) P.glass.push(box(W * 0.36, 0.42, 0.02, side * W * 0.2, 1.62, b + 0.003));
+    }
+    P.trim.push(box(W * 0.8, 0.1, 0.12, 0, gc + 0.06, b - 0.04));
+    return P;
+  }
   const sillLen = rw - fw - 2 * ar - 0.06;
   [-1, 1].forEach((sx) => {
     P.trim.push(box(0.03, 0.08, sillLen, sx * (bodyW * 0.965) / 2, gc + 0.04, 0));
@@ -908,7 +934,7 @@ function buildCar(spec, S, blackRoof, rimDesign) {
   return P;
 }
 
-function buildTruck(spec, rimDesign) {
+function buildTruck(spec, rimDesign, detail = 0) {
   const P = newParts();
   const L = spec.length;
   const W = spec.width;
@@ -940,7 +966,7 @@ function buildTruck(spec, rimDesign) {
       s.quadraticCurveTo(f, gc, f + 0.12, gc);
     },
     cabW,
-    { bevel: 0.07 }
+    profileOptions(0.07, detail)
   );
   P.body.push(smooth(deformX(cab, roofTaper)));
 
@@ -953,7 +979,7 @@ function buildTruck(spec, rimDesign) {
       s.lineTo(cabRear - 0.62, 1.6);
     },
     cabW + 0.014,
-    { bevel: 0 }
+    profileOptions(0, detail)
   );
   P.glass.push(deformX(glass, roofTaper));
 
@@ -966,7 +992,7 @@ function buildTruck(spec, rimDesign) {
       s.lineTo(cabRear + 0.1, 2.6);
     },
     W * 0.9,
-    { bevel: 0.04 }
+    profileOptions(0.04, detail)
   );
   P.body.push(smooth(deflector));
 
@@ -974,14 +1000,15 @@ function buildTruck(spec, rimDesign) {
   const boxStart = cabRear + 0.15;
   const boxLen = b - boxStart;
   const boxZ = (b + boxStart) / 2;
-  P.cargo.push(rbox(W, H - 1.1, boxLen, 0, (H + 1.1) / 2, boxZ, 0.06));
+  P.cargo.push(detail ? box(W, H - 1.1, boxLen, 0, (H + 1.1) / 2, boxZ)
+    : rbox(W, H - 1.1, boxLen, 0, (H + 1.1) / 2, boxZ, 0.06));
   P.body.push(box(W + 0.012, 0.2, boxLen - 0.3, 0, 1.38, boxZ));
   P.body.push(box(W + 0.012, 0.05, boxLen - 0.3, 0, 1.56, boxZ));
 
   // Chassis, side guards, aluminium tank
   P.trim.push(box(W * 0.72, 0.26, L - 0.9, 0, 0.78, 0.2));
   [-1, 1].forEach((sx) => P.trim.push(box(0.04, 0.16, 4.2, sx * (W / 2 - 0.08), 0.72, -0.48)));
-  P.rim.push(cyl(0.28, 1.0, -(W / 2 - 0.38), 0.8, -1.6, 'z', 16));
+  if (!detail) P.rim.push(cyl(0.28, 1.0, -(W / 2 - 0.38), 0.8, -1.6, 'z', 16));
 
   // Wheels: steering axle + tandem rear axle
   const wx = W / 2 - tw / 2 - 0.04;
@@ -992,8 +1019,15 @@ function buildTruck(spec, rimDesign) {
     [[-wx, fw], [wx, fw], [-wx, rearA], [wx, rearA], [-wx, rearB], [wx, rearB]],
     r,
     tw,
-    rimDesign
+    rimDesign,
+    detail
   );
+
+  if (detail) {
+    P.glass.push(box(W * 0.62, 0.42, 0.05, 0, 1.3, f + 0.01));
+    P.trim.push(box(W * 0.92, 0.18, 0.06, 0, 0.92, b - 0.04));
+    return P;
+  }
 
   // Front: grille with chrome slats, LED headlights, bumper, mirrors
   P.glass.push(rbox(W * 0.62, 0.42, 0.05, 0, 1.3, f + 0.01, 0.03));
@@ -1110,8 +1144,7 @@ export function createModelGeometry(parts, info) {
   finishLights(out);
 
   // The same car in a quarter of the triangles, for when it is far away (`<part>_far` in the
-  // file, see tools/convert-traffic.mjs). Its shape differs from the full one by less than a
-  // pixel at the distance the traffic swaps to it (FAR_DETAIL_M).
+  // file, see tools/convert-traffic.mjs).
   const farParts = ['body', 'glass', 'trim', 'rim', 'head', 'tail'].map((name) => parts[`${name}_far`]);
   if (farParts.every(Boolean)) {
     const [body, glass, trim, rim, head, tail] = farParts;
@@ -1176,12 +1209,40 @@ function createPaintMaterial(paintHex) {
   return mat;
 }
 
-const PLATE_DETAIL_M = 70;
-const RIM_DETAIL_M = 140;
-// A car model is drawn from its light copy past FAR_DETAIL_M and from the full one again once
-// it is FAR_DETAIL_BACK_M closer than that (so a car pacing the player does not flip back and forth)
-const FAR_DETAIL_M = 70;
-const FAR_DETAIL_BACK_M = 8;
+const distantBodies = new Map();
+function distantBody(spec, style, blackRoof, detail) {
+  const key = [style, blackRoof, spec.length, spec.width, spec.height, detail].join('|');
+  if (distantBodies.has(key)) return distantBodies.get(key);
+  const S = STYLE_DEFS[style];
+  const parts = S.truck ? buildTruck(spec, null, detail) : buildCar(spec, S, blackRoof, null, detail);
+  const body = {
+    body: ensureIndexed(merge(parts.body)),
+    glass: ensureIndexed(merge(parts.glass)),
+    trim: colorizeGeometry(merge(parts.trim), 0x15171c),
+  };
+  if (detail === 2) body.rim = wheelSpinAttribute(colorizeGeometry(merge(parts.rim), 0x90959c), () => null);
+  if (parts.cargo.length) {
+    const cargo = merge(parts.cargo);
+    body.cargoVariants = CARGO_COLOR_HEXES.map((hex) => colorizeGeometry(cargo, hex));
+  }
+  distantBodies.set(key, body);
+  return body;
+}
+
+const DISTANCES = {
+  balanced: [25, 60, 120],
+  performance: [12, 35, 75],
+  high: [70, 140, 240],
+};
+
+// A small return margin prevents repeated swaps when following another car.
+export function trafficDetail(distance, previous, quality = 'balanced') {
+  const limits = DISTANCES[quality];
+  let level = previous;
+  while (level < 3 && distance >= limits[level]) level++;
+  while (level > 0 && distance < limits[level - 1] - 3) level--;
+  return level;
+}
 
 // `model` is the geometry of a converted car model (src/trafficModels.js), in the same layout as
 // getStyleGeometry returns; without it the car is one of the procedural body styles.
@@ -1218,7 +1279,7 @@ export function createTrafficVehicle(spec, index, variant, paintHex, model = nul
     ? geo.rim
     : geo.rimVariants[S.truck ? 0 : (index * 7 + variant) % geo.rimVariants.length];
   const rimMesh = add(rimGeo, m.modelMetal);
-  if (geo.cargoVariants) add(geo.cargoVariants[index % geo.cargoVariants.length], m.cargo);
+  const cargoMesh = geo.cargoVariants && add(geo.cargoVariants[index % geo.cargoVariants.length], m.cargo);
   const plateMesh = add(plateVariant(geo.plate, index % PLATE_TEXTS.length), m.plate);
   const lamps = add(geo.lamps[0][0], m.lamps);
   const leftBlinker = add(geo.blinkL, m.amber);
@@ -1231,31 +1292,57 @@ export function createTrafficVehicle(spec, index, variant, paintHex, model = nul
   if (glows) {
     glows.visible = false;
     glows.renderOrder = 2;
-    glows.userData.batchGeometries = geo.glows;
   }
-  if (lamps) lamps.userData.batchGeometries = geo.lamps.flat();
 
-
-  // Full and far-away geometry of each part (models only; a procedural car is light already)
-  const farGeo = geo.far || null;
-  const lod = farGeo
-    ? [
-        [bodyMesh, geo.body, farGeo.body],
-        [glassMesh, geo.glass, farGeo.glass],
-        [trimMesh, geo.trim, farGeo.trim],
-        [rimMesh, geo.rim, farGeo.rim],
-      ].filter(([mesh]) => mesh)
-    : [];
-  for (const [mesh, near, far] of lod) mesh.userData.batchGeometries = [near, far];
-  if (farGeo && lamps) lamps.userData.batchGeometries.push(...farGeo.lamps.flat());
+  const silhouette = styles[variant % styles.length];
+  const roof = Boolean(STYLE_DEFS[silhouette].twoTone) && index % 3 === 1;
+  const standard = model ? getStyleGeometry(spec, silhouette, roof, rimDesign) : geo;
+  const low = distantBody(spec, silhouette, roof, 2);
+  const tiny = distantBody(spec, silhouette, roof, 3);
+  const medium = geo.far || low;
+  // Keep the material and attribute layout stable so all levels share the same batches.
+  const parts = [];
+  const register = (mesh, mid, far, last) => {
+    const variants = [mesh.geometry, mid, far, last];
+    mesh.userData.batchGeometries = variants;
+    parts.push({ mesh, variants });
+  };
+  for (const [mesh, key] of [[bodyMesh, 'body'], [glassMesh, 'glass'], [trimMesh, 'trim']]) {
+    register(mesh, medium[key], low[key], tiny[key]);
+  }
+  if (cargoMesh) {
+    const slot = index % geo.cargoVariants.length;
+    register(cargoMesh, low.cargoVariants[slot], low.cargoVariants[slot], tiny.cargoVariants[slot]);
+  }
+  if (model) {
+    // Keep the turn signals on the matching silhouette, including their night halos.
+    for (const [mesh, key] of [[leftBlinker, 'blinkL'], [rightBlinker, 'blinkR'],
+      [leftBlinker.children[0], 'haloL'], [rightBlinker.children[0], 'haloR']]) {
+      register(mesh, mesh.geometry, standard[key], standard[key]);
+    }
+  }
+  if (model && plateMesh) {
+    const plate = plateVariant(standard.plate, index % PLATE_TEXTS.length);
+    register(plateMesh, plateMesh.geometry, plate, plate);
+  }
+  if (rimMesh) register(rimMesh, geo.far?.rim || rimGeo, low.rim, low.rim);
+  if (glows) glows.userData.batchGeometries = model ? [...geo.glows, ...standard.glows] : geo.glows;
+  const lightSets = [geo, geo.far || geo, standard, standard];
+  lamps.userData.batchGeometries = [...new Set(lightSets.flatMap((set) => set.lamps.flat()))];
 
   let braking = false;
   let night = false;
-  let detail = 2;
-  let isFar = false;
-  const showLights = (far = isFar) => {
-    if (lamps) lamps.geometry = (far ? farGeo : geo).lamps[night ? 1 : 0][braking ? 1 : 0];
-    if (glows) glows.geometry = geo.glows[braking ? 1 : 0];
+  let detail = 0;
+  let drawn = 0;
+  const showLights = () => {
+    lamps.geometry = lightSets[drawn].lamps[night ? 1 : 0][braking ? 1 : 0];
+    if (glows) glows.geometry = (drawn >= 2 ? standard : geo).glows[braking ? 1 : 0];
+  };
+  const drawLevel = (level) => {
+    if (drawn === level) return;
+    drawn = level;
+    for (const { mesh, variants } of parts) mesh.geometry = variants[level];
+    showLights();
   };
   return {
     group,
@@ -1271,30 +1358,19 @@ export function createTrafficVehicle(spec, index, variant, paintHex, model = nul
     },
     setNight(isNight) {
       night = isNight;
-      if (glows) glows.visible = isNight;
+      if (glows) glows.visible = isNight && detail < 2;
       showLights();
     },
-    // Small parts are only drawn near the camera: the plate within PLATE_DETAIL_M, rims and
-    // chrome within RIM_DETAIL_M (past that they are a few pixels, but each is a draw call)
-    setDistance(distM) {
-      if (farGeo && (isFar ? distM < FAR_DETAIL_M - FAR_DETAIL_BACK_M : distM > FAR_DETAIL_M)) {
-        isFar = !isFar;
-        for (const [mesh, near, far] of lod) mesh.geometry = isFar ? far : near;
-        showLights();
-      }
-      const level = distM < PLATE_DETAIL_M ? 2 : distM < RIM_DETAIL_M ? 1 : 0;
-      if (level === detail) return;
-      detail = level;
-      if (plateMesh) plateMesh.visible = level >= 2;
-      if (rimMesh) rimMesh.visible = level >= 1;
+    setDistance(distM, quality = 'balanced') {
+      detail = trafficDetail(distM, detail, quality);
+      drawLevel(detail);
+      if (plateMesh) plateMesh.visible = detail === 0;
+      if (rimMesh) rimMesh.visible = detail < 2 && distM < (quality === 'high' ? 140 : 50);
+      if (glows) glows.visible = night && detail < 2;
     },
-    // The rear-view mirror is a few hundred pixels wide, so a car in it is drawn from its light
-    // copy however close it is: on for the mirror pass, off again before the main view. The cars
-    // just passed sit right behind the player, which made them the heaviest part of the mirror.
+    // Only swap geometries here: the batcher reuses visibility across both passes.
     setMirrorDetail(on) {
-      if (!farGeo || isFar) return; // a procedural car, or drawn from the light copy already
-      for (const [mesh, near, far] of lod) mesh.geometry = on ? far : near;
-      showLights(on);
+      drawLevel(on ? Math.max(2, detail) : detail);
     },
   };
 }

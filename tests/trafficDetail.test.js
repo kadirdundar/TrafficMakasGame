@@ -1,0 +1,64 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { Scene } from 'three';
+import { TrafficManager } from '../src/traffic.js';
+import { trafficDetail } from '../src/vehicleModels.js';
+
+test('distance tiers handle jumps, hysteresis and quality choices', () => {
+  assert.deepEqual([24, 25, 60, 120].map(d => trafficDetail(d, 0)), [0, 1, 2, 3]);
+  assert.equal(trafficDetail(58, 2), 2);
+  assert.equal(trafficDetail(56, 2), 1);
+  assert.equal(trafficDetail(4, 3), 0);
+  assert.equal(trafficDetail(40, 0, 'performance'), 2);
+  assert.equal(trafficDetail(40, 0, 'high'), 0);
+});
+
+function triangles(group) {
+  let total = 0;
+  group.traverseVisible(mesh => {
+    const geo = mesh.geometry;
+    if (geo) total += (geo.index || geo.attributes.position).count / 3;
+  });
+  return total;
+}
+
+test('standard traffic uses shared lighter meshes and restores lamps and geometry after the mirror', t => {
+  // Canvas drawing is irrelevant to the geometry checks. Stub the plate and halo textures.
+  const context = new Proxy({}, { get: () => () => ({ width: 100, addColorStop() {} }) });
+  const previous = globalThis.document;
+  globalThis.document = { createElement: () => ({ getContext: () => context }) };
+  t.after(() => {
+    if (previous === undefined) delete globalThis.document;
+    else globalThis.document = previous;
+  });
+  const traffic = new TrafficManager(new Scene(), { quality: 'performance' });
+  assert.equal(traffic.modelRequest, undefined);
+  assert.equal(traffic.vehicles.length, 24);
+  for (const { visual, mesh } of traffic.vehicles) {
+    mesh.visible = true;
+    const counts = [5, 40, 80, 150].map(d => {
+      visual.setDistance(d);
+      return triangles(mesh);
+    });
+    assert.ok(counts.every((n, i) => n > 0 && (!i || n < counts[i - 1])), visual.style);
+    assert.ok(counts[3] <= 600);
+    visual.setNight(true);
+    visual.leftBlinker.visible = true;
+    const meshes = [];
+    mesh.traverseVisible(m => { if (m.geometry) meshes.push(m); });
+    const lampsOff = meshes.map(m => m.geometry);
+    visual.setBraking(true);
+    assert.ok(meshes.some((m, i) => m.geometry !== lampsOff[i]));
+    visual.setDistance(5);
+    const before = triangles(mesh);
+    const saved = [];
+    mesh.traverseVisible(m => { if (m.geometry) saved.push([m, m.geometry]); });
+    visual.setMirrorDetail(true);
+    assert.ok(triangles(mesh) < before);
+    visual.setMirrorDetail(false);
+    for (const [part, geometry] of saved) {
+      assert.equal(part.visible, true);
+      assert.equal(part.geometry, geometry);
+    }
+  }
+});

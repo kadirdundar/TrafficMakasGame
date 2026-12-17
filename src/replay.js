@@ -722,6 +722,7 @@ export class DroneReplayManager {
         v.mesh.visible = st.visible;
         v.mesh.position.set(st.x + this.world.getCurveOffsetAtZ(st.z), 0, st.z);
         v.mesh.rotation.y = st.yaw;
+        v.visual.setDistance(Math.abs(st.z), this.traffic.quality);
         v.visual.setBraking(st.braking);
         v.leftBlinker.visible = st.leftBlinker;
         v.rightBlinker.visible = st.rightBlinker;
@@ -878,6 +879,7 @@ export class DroneReplayManager {
       const isBraking = (flags & 2) !== 0;
       const blinkLeft = (flags & 4) !== 0;
       const blinkRight = (flags & 8) !== 0;
+      car.visual.setDistance(Math.abs(cz), this.traffic.quality);
       car.visual.setBraking(isBraking);
       car.leftBlinker.visible = blinkLeft && blinkState;
       car.rightBlinker.visible = blinkRight && blinkState;

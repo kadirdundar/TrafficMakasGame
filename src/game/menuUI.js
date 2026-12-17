@@ -251,6 +251,25 @@ export class MenuUIController {
     });
     g.setPowerMode(g.powerMode);
 
+    const qualityButtons = document.querySelectorAll('[data-traffic-quality]');
+    const syncQuality = () => {
+      for (const button of qualityButtons) {
+        const active = button.dataset.trafficQuality === g.traffic.quality;
+        button.classList.toggle('active', active);
+        button.setAttribute('aria-pressed', String(active));
+      }
+    };
+    for (const button of qualityButtons) {
+      button.addEventListener('click', () => {
+        g.traffic.setQuality(button.dataset.trafficQuality);
+        syncQuality();
+        try {
+          localStorage.setItem('otoban_traffic_quality', g.traffic.quality);
+        } catch (_) {}
+      });
+    }
+    syncQuality();
+
     // Touch steering: the same three choices in Ayarlar and in the first-drive picker
     g.input.buildSteerOptions(document.getElementById('steer-mode-group'), (mode) => g.input.setSteerMode(mode));
     g.input.buildSteerOptions(document.getElementById('picker-steer-options'), (mode) => this.pickControl(mode));

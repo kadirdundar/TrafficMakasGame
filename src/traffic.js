@@ -74,7 +74,8 @@ const SHAKEN_SEC = 1.6;
 export class TrafficManager {
   // modelsAfter: the converted car models start downloading once it settles (the menu's
   // turntable car goes first, see main.js → garageFirst)
-  constructor(scene, { modelsAfter = Promise.resolve() } = {}) {
+  constructor(scene, { modelsAfter = Promise.resolve(), quality } = {}) {
+    this.quality = ['performance', 'high'].includes(quality) ? quality : 'balanced';
     this.scene = scene;
     this.modelsAfter = modelsAfter;
     this.vehicles = [];
@@ -141,6 +142,7 @@ export class TrafficManager {
         mesh: built.group,
         bodyMat: built.bodyMat,
         visual: built,
+        standard: built,
         leftBlinker: built.leftBlinker,
         rightBlinker: built.rightBlinker,
         lane: i % 4,
@@ -190,37 +192,63 @@ export class TrafficManager {
     }
 
     this.resetTraffic();
-    this.useCarModels();
+    if (this.quality !== 'performance') this.useCarModels();
   }
 
   // Cars converted from the real car models (src/trafficModels.js) take the place of the
   // procedural ones of their type once they have loaded; until then, and if loading fails, the
   // procedural cars drive on. The loader is a chunk of its own, so the game starts without it.
   useCarModels() {
-    this.modelsAfter
+    if (this.modelRequest) return;
+    this.modelRequest = this.modelsAfter
       .then(() => import('./trafficModels.js'))
       .then(async ({ loadTrafficModels, trafficModelFor }) => {
         await loadTrafficModels();
         this.vehicles.forEach((car, i) => {
           const variant = Math.floor(i / VEHICLE_TYPES.length);
           const model = trafficModelFor(car.spec.type, variant);
-          if (!model) return;
-          const built = createTrafficVehicle(car.spec, i, variant, car.bodyMat.color.getHex(), model);
-          built.group.position.copy(car.mesh.position);
-          built.group.rotation.copy(car.mesh.rotation);
-          built.group.visible = car.mesh.visible;
-          this.scene.remove(car.mesh);
-          this.scene.add(built.group);
-          car.mesh = built.group;
-          car.bodyMat = built.bodyMat;
-          car.visual = built;
-          car.leftBlinker = built.leftBlinker;
-          car.rightBlinker = built.rightBlinker;
-          if (car.nightOn !== undefined) built.setNight(car.nightOn);
+          if (model) car.converted = createTrafficVehicle(car.spec, i, variant, car.bodyMat.color.getHex(), model);
         });
-        this.onModelsReady?.();
+        // The preference can change while the models are downloading.
+        this.applyVisuals();
       })
       .catch((err) => console.warn('Trafik araç modelleri yüklenemedi, çizim araçlar kullanılıyor:', err));
+  }
+
+  setQuality(quality) {
+    if (this.quality === quality || !['performance', 'balanced', 'high'].includes(quality)) return;
+    this.quality = quality;
+    if (quality !== 'performance') this.useCarModels();
+    this.applyVisuals();
+  }
+
+  applyVisuals() {
+    let swapped = false;
+    for (const car of this.vehicles) {
+      const next = this.quality === 'performance' ? car.standard : car.converted || car.standard;
+      if (next !== car.visual) {
+        applyPaint(next.bodyMat, car.bodyMat.color.getHex());
+        next.group.position.copy(car.mesh.position);
+        next.group.rotation.copy(car.mesh.rotation);
+        next.group.visible = car.mesh.visible;
+        next.body.rotation.copy(car.visual.body.rotation);
+        next.body.position.copy(car.visual.body.position);
+        next.leftBlinker.visible = car.leftBlinker.visible;
+        next.rightBlinker.visible = car.rightBlinker.visible;
+        next.setNight(!!car.nightOn);
+        next.setBraking(!!car.isBraking);
+        this.scene.remove(car.mesh);
+        this.scene.add(next.group);
+        car.mesh = next.group;
+        car.bodyMat = next.bodyMat;
+        car.visual = next;
+        car.leftBlinker = next.leftBlinker;
+        car.rightBlinker = next.rightBlinker;
+        swapped = true;
+      }
+      next.setDistance(Math.abs(car.z), this.quality);
+    }
+    if (swapped) this.onModelsReady?.();
   }
 
   // A knocked car fishtails and is shoved sideways for a moment (both spring back), leans, brakes
@@ -249,6 +277,26 @@ export class TrafficManager {
     // and stops at once)
     const prevSideVel = car.sideVel;
     car.sideVel += (sideSpeed - car.sideVel) * Math.min(1, dt * 5);
+    // After a knock: the tail swings out and comes back, the car is shoved aside and recovers
+    car.knockYawVel += (-car.knockYaw * 24 - car.knockYawVel * 4.5) * dt;
+    car.knockYaw += car.knockYawVel * dt;
+    car.knockXVel += (-car.knockX * 30 - car.knockXVel * 7) * dt;
+    car.knockX += car.knockXVel * dt;
+    if (Math.abs(car.knockYaw) < 0.0005 && Math.abs(car.knockYawVel) < 0.005) car.knockYaw = car.knockYawVel = 0;
+    if (Math.abs(car.knockX) < 0.001 && Math.abs(car.knockXVel) < 0.01) car.knockX = car.knockXVel = 0;
+
+    // Keep steering and collision recovery running even when suspension is subpixel.
+    if (Math.abs(car.z) > 60) {
+      car.lastSpeedKmh = car.speedKmh;
+      if (!car.suspensionIdle) {
+        car.suspensionIdle = true;
+        car.roll = car.rollVel = car.pitch = car.pitchVel = car.forwardAccel = 0;
+        car.visual.body.rotation.set(0, 0, 0);
+        car.visual.body.position.y = 0;
+      }
+      return;
+    }
+    car.suspensionIdle = false;
     const sideAccel = (car.sideVel - prevSideVel) / dt;
     const rawForward = THREE.MathUtils.clamp((car.speedKmh - car.lastSpeedKmh) / 3.6 / dt, -9, 5);
     car.lastSpeedKmh = car.speedKmh;
@@ -262,14 +310,6 @@ export class TrafficManager {
     const targetPitch = THREE.MathUtils.clamp(car.forwardAccel * m.pitch, -m.maxPitch, m.maxPitch * 0.6);
     car.pitchVel += ((targetPitch - car.pitch) * 80 - car.pitchVel * 12) * dt;
     car.pitch += car.pitchVel * dt;
-
-    // After a knock: the tail swings out and comes back, the car is shoved aside and recovers
-    car.knockYawVel += (-car.knockYaw * 24 - car.knockYawVel * 4.5) * dt;
-    car.knockYaw += car.knockYawVel * dt;
-    car.knockXVel += (-car.knockX * 30 - car.knockXVel * 7) * dt;
-    car.knockX += car.knockXVel * dt;
-    if (Math.abs(car.knockYaw) < 0.0005 && Math.abs(car.knockYawVel) < 0.005) car.knockYaw = car.knockYawVel = 0;
-    if (Math.abs(car.knockX) < 0.001 && Math.abs(car.knockXVel) < 0.01) car.knockX = car.knockXVel = 0;
 
     const ripple = Math.min(1, car.speedKmh / 110);
     const t = nowSec + car.bobPhase;
@@ -975,7 +1015,7 @@ export class TrafficManager {
       const curveYaw = world ? world.getCurveYawAtZ(car.z) : 0;
       car.mesh.position.set(car.x + curveX + car.knockX, curveY, car.z);
       car.mesh.rotation.y = laneChangeYaw + curveYaw + car.knockYaw + (car.dir < 0 ? Math.PI : 0);
-      car.visual.setDistance(Math.abs(car.z));
+      car.visual.setDistance(Math.abs(car.z), this.quality);
 
       // 4. COLLISION & MAKAS (NEAR-MISS) DETECTION around Z = 0
       const absZ = Math.abs(car.z);

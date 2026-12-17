@@ -128,7 +128,10 @@ class OtobanMakasGame {
     this.garageFirst = new Promise((resolve) => (openGarageGate = resolve));
     this.openGarageGate = () => openGarageGate();
     setTimeout(this.openGarageGate, GARAGE_FIRST_MS);
-    this.traffic = new TrafficManager(this.scene, { modelsAfter: this.garageFirst });
+    this.traffic = new TrafficManager(this.scene, {
+      modelsAfter: this.garageFirst,
+      quality: localStorage.getItem('otoban_traffic_quality'),
+    });
     // Road works or a broken-down car shutting lanes now and then on the motorway
     this.dayCycle = new DayCycle(this.world);
     this.chosenWeather = this.world.weatherKey;
