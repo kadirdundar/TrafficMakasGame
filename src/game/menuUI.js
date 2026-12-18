@@ -305,6 +305,7 @@ export class MenuUIController {
   pickWeather(preset) {
     const g = this.game;
     g.chosenWeather = preset.key;
+    if (g.uiState === 'menu' && g.preparedWeather !== preset.key) g.warmCoveredRoad();
     g.dayCycle?.anchor(preset.key, g.tripDistanceKm || 0);
     this.syncWeatherUI(preset);
   }

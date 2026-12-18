@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { roadWarmup, compileGroup } from './roadWarmup.js';
 import { renderMainView } from './vehicleTransforms.js';
 import { SoundEngine } from './audio.js';
 import { CarCockpit, AMBIENT_COLORS } from './cockpit.js';
@@ -644,28 +645,27 @@ class OtobanMakasGame {
       road === this.world.roadMode && weather === this.world.weatherKey && cabin === this.cockpit.interior3d;
     if (!current()) return;
     this.drawBatcher.update();
+    const { main, mirror, materials } = this.roadPrograms();
     const textures = new Set();
-    this.scene.traverse(o => {
-      for (const m of [o.material].flat()) {
-        if (m) for (const v of Object.values(m)) if (v?.isTexture && !v.isRenderTargetTexture) textures.add(v);
+    for (const material of materials) {
+      for (const value of Object.values(material)) {
+        if (value?.isTexture && !value.isRenderTargetTexture) textures.add(value);
       }
-    });
+    }
     let n = 0;
     for (const texture of textures) {
       if (!current()) return;
       this.renderer.initTexture(texture);
       if (++n % 4 === 0) await nextFrame();
     }
-    // Submit several objects per frame. On Safari each compileAsync can have
-    // a 10 ms minimum wait even for an already compiled material.
-    const children = [...this.scene.children];
-    for (let i = 0; i < children.length; i += 8) {
+    // Each compile scans the whole scene for lights. Submit a bounded group
+    // per view and yield between groups, including on browsers without KHR.
+    const size = 24;
+    for (let i = 0; i < Math.max(main.length, mirror.length); i += size) {
       if (!current()) return;
       const jobs = [];
-      for (const object of children.slice(i, i + 8)) {
-        jobs.push(this.renderer.compileAsync(object, this.camera, this.scene));
-        jobs.push(this.cockpit.compileRearMirrorAsync(object, this.scene));
-      }
+      if (i < main.length) jobs.push(this.renderer.compileAsync(compileGroup(main, i, size), this.camera, this.scene));
+      if (i < mirror.length) jobs.push(this.cockpit.compileRearMirrorAsync(compileGroup(mirror, i, size), this.scene));
       await Promise.all(jobs);
       await nextFrame();
     }
@@ -695,11 +695,16 @@ class OtobanMakasGame {
   // Without it the first traffic car to enter the mirror stalls a frame for up to ~200 ms while
   // its paint and plate shaders compile. compile() also covers hidden objects (blinkers, night
   // glows, tunnel and track scenery); shaders already built are only looked up.
+  roadPrograms() {
+    return roadWarmup(this.scene, this.camera, this.cockpit.mirrorCamera, this.cockpit.interior3d?.group);
+  }
+
   warmShaders() {
     this.drawBatcher.update();
     this.warmTunnel();
-    this.cockpit.compileRearMirror(this.scene);
-    this.renderer.compile(this.scene, this.camera);
+    const { main, mirror } = this.roadPrograms();
+    this.cockpit.compileRearMirror(compileGroup(mirror), this.scene);
+    this.renderer.compile(compileGroup(main), this.camera, this.scene);
   }
 
   // Home: a mode card. A new drive on that road (one in progress ends); touch screens first

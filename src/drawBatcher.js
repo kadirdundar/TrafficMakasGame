@@ -68,6 +68,7 @@ export class DrawBatcher {
   constructor(scene) {
     this.scene = scene;
     this.roots = [];
+    this.generation = 0;
     this.proxies = new Map(); // mesh -> proxy
     this.excluded = new WeakSet(); // meshes that swapped material/geometry: they draw themselves
     this.batches = [];
@@ -235,21 +236,21 @@ export class DrawBatcher {
 
   // Brings the set of proxies in line with the meshes under the roots
   collect() {
-    const seen = new Set();
+    const generation = ++this.generation;
     const visit = (obj) => {
       if (this.excluded.has(obj)) return;
       const known = this.proxies.get(obj);
       if (known) {
-        seen.add(obj);
+        known.generation = generation;
       } else if (batchable(obj)) {
-        seen.add(obj);
-        this.proxies.set(obj, { mesh: obj, layerMask: obj.layers.mask, batch: null });
+        this.proxies.set(obj, { generation, mesh: obj, layerMask: obj.layers.mask, batch: null });
         this.dirty = true;
       }
     };
     for (const roots of this.roots) for (const root of roots()) root?.traverse(visit);
-    for (const [mesh, p] of this.proxies) {
-      if (seen.has(mesh)) continue;
+    for (const p of this.proxies.values()) {
+      if (p.generation === generation) continue;
+      const mesh = p.mesh;
       mesh.layers.mask = p.layerMask;
       this.proxies.delete(mesh);
       this.dirty = true;

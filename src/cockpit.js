@@ -841,6 +841,12 @@ export class CarCockpit {
     this.mirrorH = w / 2;
     this.mirrorRenderTarget.setSize(this.mirrorW, this.mirrorH);
     this.mirrorFrame = 0; // a resized target is blank: redraw it on this frame
+  }
+
+  // A 3D cabin samples the target directly. Only the photo fallback needs
+  // a CPU pixel buffer and a canvas-sized ImageData.
+  ensureMirrorPixels() {
+    if (this.mirrorPixels && this.mirrorCanvas.width === this.mirrorW) return;
     this.mirrorPixels = new Uint8Array(this.mirrorW * this.mirrorH * 4);
     this.mirrorPixels32 = new Uint32Array(this.mirrorPixels.buffer);
     this.mirrorCanvas.width = this.mirrorW;
@@ -851,30 +857,25 @@ export class CarCockpit {
 
   // Builds the mirror pass's shaders ahead of time, in the state renderRearMirror draws in: its
   // render target bound and the cabin hidden (the cabin light changes every shader's light count)
-  compileRearMirror(scene) {
+  compileRearMirror(object, scene = object, asyncCompile = false) {
     if (!this.renderer) return;
     const prevTarget = this.renderer.getRenderTarget();
-    const interiorWasVisible = this.interior3d?.group?.visible;
-    if (this.interior3d?.group) this.interior3d.group.visible = false;
-    this.renderer.setRenderTarget(this.mirrorRenderTarget);
-    this.renderer.compile(scene, this.mirrorCamera);
-    this.renderer.setRenderTarget(prevTarget);
-    if (this.interior3d?.group && interiorWasVisible) this.interior3d.group.visible = true;
+    const cabin = this.interior3d?.group;
+    const visible = cabin?.visible;
+    try {
+      if (cabin) cabin.visible = false;
+      this.renderer.setRenderTarget(this.mirrorRenderTarget);
+      return asyncCompile
+        ? this.renderer.compileAsync(object, this.mirrorCamera, scene)
+        : this.renderer.compile(object, this.mirrorCamera, scene);
+    } finally {
+      this.renderer.setRenderTarget(prevTarget);
+      if (cabin) cabin.visible = visible;
+    }
   }
 
-  // compileRearMirror in the background, for `object` (all of `scene` by default): the programs
-  // are set up at once (for the mirror's target), and the promise settles once the browser has
-  // compiled them in parallel
   compileRearMirrorAsync(object, scene = object) {
-    if (!this.renderer) return Promise.resolve();
-    const prevTarget = this.renderer.getRenderTarget();
-    const interiorWasVisible = this.interior3d?.group?.visible;
-    if (this.interior3d?.group) this.interior3d.group.visible = false;
-    this.renderer.setRenderTarget(this.mirrorRenderTarget);
-    const done = this.renderer.compileAsync(object, this.mirrorCamera, scene);
-    this.renderer.setRenderTarget(prevTarget);
-    if (this.interior3d?.group && interiorWasVisible) this.interior3d.group.visible = true;
-    return done;
+    return this.compileRearMirror(object, scene, true);
   }
 
   // Redrawn every other frame: a full second scene pass is the costliest part of a frame,
@@ -911,6 +912,7 @@ export class CarCockpit {
       this.renderer.setRenderTarget(prevTarget);
       return true;
     }
+    this.ensureMirrorPixels();
     const readStart = timings ? performance.now() : 0;
     this.renderer.readRenderTargetPixels(
       this.mirrorRenderTarget,

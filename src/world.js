@@ -2637,6 +2637,12 @@ export class HighwayWorld {
       // The rear-view mirror shows only the road and the traffic: everything at the roadside
       // (posts, lamps, signs, tunnels, bridges, buildings) is left out of its pass
       segGroup.traverse((o) => {
+        // The road moves the segment as a unit. Brake boards change sides
+        // on the circuit, all other local transforms stay fixed.
+        if (o !== segGroup && o !== segGroup.trackBrakeBoards && o.matrixAutoUpdate) {
+          o.updateMatrix();
+          o.matrixAutoUpdate = false;
+        }
         if (o.isMesh && !o.userData.mirrorKeep) o.layers.set(MIRROR_SKIP_LAYER);
       });
       this.scene.add(segGroup);
