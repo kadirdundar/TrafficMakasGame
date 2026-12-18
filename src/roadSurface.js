@@ -102,7 +102,7 @@ export function pavementMask(length, mode = 'highway') {
   return map;
 }
 
-export function shadePavement(shader) {
+export function shadePavement(shader, enhanced = false) {
   // The road material is white. Reuse the asphalt colour for the lamp glow
   // and its fine grain for subtle variation in wet highlights.
   shader.fragmentShader = shader.fragmentShader.replace(
@@ -113,9 +113,13 @@ export function shadePavement(shader) {
     roughnessFactor = clamp(roughness * (mix(1.0, binder, 0.24) + grain), 0.1, 1.0);
     float rain = clamp((0.36 - roughness) * 5.56, 0.0, 1.0);
     float water = texelRoughness.r * rain;
-    roughnessFactor = clamp(roughnessFactor + 0.085 * rain - 0.19 * water, 0.09, 1.0);
-    diffuseColor.rgb *= binder * (1.0 - 0.24 * water);
+    roughnessFactor = clamp(roughnessFactor + 0.085 * rain - ${enhanced === true ? '0.235' : '0.19'} * water, 0.09, 1.0);
+    diffuseColor.rgb *= binder * (1.0 - ${enhanced === true ? '0.31' : '0.24'} * water);
     totalEmissiveRadiance *= diffuseColor.rgb;
+    ${enhanced === true ? `// Continuous verge light, without pulsing as lamp posts pass.
+    float verge = smoothstep(0.18, 0.47, abs(vMapUv.x - 0.5));
+    totalEmissiveRadiance *= mix(vec3(1.0), vec3(1.46, 1.19, 1.04), verge);
+    totalEmissiveRadiance += vec3(0.042, 0.021, 0.008) * (verge * water);` : ''}
     totalEmissiveRadiance += vec3(0.027, 0.036, 0.05) * water;`
   );
 }

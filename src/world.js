@@ -1,6 +1,6 @@
 import {
   ROUTE_LENGTH, BRIDGE_START, BRIDGE_END, TOWER_INSET, TUNNEL_START, TUNNEL_END,
-  routeDistance, coastalProfileDistance, createHorizon, createSuspensionBridge, paintTrees, treePanel, bank, sailboat, headland, sceneryVariant,
+  routeDistance, coastalProfileDistance, createHorizon, createSuspensionBridge, paintTrees, treePanel, bank, sailboat, headland, sceneryVariant, nearScenery, roadsideShrubs,
 } from './coastalRoute.js';
 import { barrierConcrete, drawAsphalt, drawWheelPaths, paintStripe, pavementMask, shadePavement } from './roadSurface.js';
 import * as THREE from 'three';
@@ -238,7 +238,7 @@ const TUNNEL_ENVIRONMENT = {
   ceilingLamps: true,
 };
 
-function createEnvironmentTexture(preset) {
+function createEnvironmentTexture(preset, enhanced) {
   const W = 512;
   const H = 256;
   const canvas = document.createElement('canvas');
@@ -312,6 +312,19 @@ function createEnvironmentTexture(preset) {
     // The glow of the city on the horizon
     blob(0.25, 0.49, 150, '255,190,130', dusk ? 0.12 : 0.22, 0.12);
     blob(0.75, 0.49, 150, '255,190,130', dusk ? 0.1 : 0.18, 0.12);
+  }
+
+  if (enhanced && !preset.ceilingLamps) {
+    // Cool gaps and warm shop windows reflected in glass and clear coat.
+    // Baked once per weather map, with no additional scene pass.
+    for (let i = 0; i < 64; i++) {
+      const x = i * 8;
+      const height = 3 + (i * 17 % 13);
+      ctx.fillStyle = day ? '#33465766' : '#080e21a0';
+      ctx.fillRect(x, 130 - height, 7, height);
+      ctx.fillStyle = day ? '#daeaff55' : i % 3 ? '#ffca8066' : '#83cfff66';
+      ctx.fillRect(x + 1, 131 - height, 1 + i % 4, 1.5);
+    }
   }
 
   const tex = new THREE.CanvasTexture(canvas);
@@ -1053,7 +1066,8 @@ function softenLineEdges(material, linePixel, pool, beam) {
 }
 
 export class HighwayWorld {
-  constructor(scene) {
+  constructor(scene, enhanced = false) {
+    this.enhanced = enhanced;
     this.scene = scene;
     this.weatherKey = 'night';
     this.roadMode = 'highway';
@@ -1069,8 +1083,7 @@ export class HighwayWorld {
     this.scrollOffset = 0;
     this.worldDistM = 0;
     this.curvableGeometries = [];
-    this._zOffsetCache = new Map();
-    this._zElevCache = new Map();
+    this.roadSamples = null;
     this._prevMaxCurveOffset = 0;
 
     this.sceneryItems = [];
@@ -1332,15 +1345,35 @@ export class HighwayWorld {
     const count = pos.count;
     const baseX = new Float32Array(count);
     const baseY = new Float32Array(count);
-    const baseZ = new Float32Array(count);
+
     for (let i = 0; i < count; i++) {
       baseX[i] = pos.getX(i);
       baseY[i] = pos.getY(i);
-      baseZ[i] = pos.getZ(i);
     }
-    const item = { geo, baseX, baseY, baseZ, originalX: baseX.slice() };
+    this.roadSamples = null;
+    const item = { geo, baseX, baseY, originalX: baseX.slice() };
     this.curvableGeometries.push(item);
     return item;
+  }
+
+  // Z never changes during deformation. Resolve shared cross-sections once per
+  // layout, including seams where different meshes have exactly the same Z.
+  indexRoadSamples() {
+    const slots = new Map();
+    for (const item of this.curvableGeometries) {
+      const pos = item.geo.attributes.position;
+      item.samples = new Uint32Array(pos.count);
+      for (let i = 0; i < pos.count; i++) {
+        const z = pos.getZ(i);
+        if (!slots.has(z)) slots.set(z, slots.size);
+        item.samples[i] = slots.get(z);
+      }
+    }
+    this.roadSamples = {
+      z: Float64Array.from(slots.keys()),
+      x: new Float64Array(slots.size),
+      y: new Float64Array(slots.size),
+    };
   }
 
   buildLights() {
@@ -1360,7 +1393,7 @@ export class HighwayWorld {
     // tunnel), painted to match that weather's sky, horizon and road (see createEnvironmentTexture)
     this.environments = {};
     for (const preset of Object.values(WEATHER_PRESETS)) {
-      this.environments[preset.key] = createEnvironmentTexture(preset);
+      this.environments[preset.key] = createEnvironmentTexture(preset, this.enhanced);
     }
     this.environments.tunnel = createEnvironmentTexture(TUNNEL_ENVIRONMENT);
     this.environmentKey = 'night';
@@ -1568,6 +1601,7 @@ export class HighwayWorld {
       });
     // Metres one pixel spans per metre of depth, for whichever camera draws the lines (the
     // mirror's included); set just before each draw
+    const viewport = new THREE.Vector4();
     const linePixel = { value: 0.001 };
     this.laneLineMats = [lineMaterial(this.solidTexture), lineMaterial(this.dashTexture)];
     this.lineBeam = new THREE.Vector3();
@@ -1576,7 +1610,7 @@ export class HighwayWorld {
       const mesh = new THREE.Mesh(new THREE.BufferGeometry(), mat);
       mesh.onBeforeRender = (renderer, _scene, camera) => {
         const target = renderer.getRenderTarget();
-        const heightPx = target ? target.height : renderer.domElement.height;
+        const heightPx = target ? target.height : renderer.getCurrentViewport(viewport).w;
         if (camera.isPerspectiveCamera) {
           linePixel.value = (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))) / (camera.zoom * Math.max(1, heightPx));
         }
@@ -1593,6 +1627,7 @@ export class HighwayWorld {
   setLaneMarkings(mode) {
     if (!this.laneLineMeshes) return;
     const layout = LANE_LINES[mode];
+    this.roadSamples = null;
     this.curvableGeometries = this.curvableGeometries.filter((item) => !this.laneLineCurvables.includes(item));
     this.laneLineCurvables = [];
     const [solidMesh, dashedMesh] = this.laneLineMeshes;
@@ -1663,8 +1698,9 @@ export class HighwayWorld {
       metalness: 0.25,
     });
 
-    this.roadMat.onBeforeCompile = shadePavement;
+    this.roadMat.onBeforeCompile = this.enhanced ? shader => shadePavement(shader, true) : shadePavement;
     const roadMesh = new THREE.Mesh(roadGeo, this.roadMat);
+    this.roadMesh = roadMesh;
     this.scene.add(roadMesh);
     this.buildLaneMarkings(roadLength, zSegments);
 
@@ -1831,7 +1867,7 @@ export class HighwayWorld {
     // so the renderer never has to upload the atlas just for buildings.
     if (includeCity) {
       shadeCity(gantrySignMat, gantryAtlas, this.cityNight);
-      this.horizon = createHorizon(keep);
+      this.horizon = createHorizon(keep, this.enhanced);
       this.suspensionBridge = createSuspensionBridge(half, keep);
       for (const mesh of [this.horizon, this.suspensionBridge]) {
         mesh.layers.set(MIRROR_SKIP_LAYER);
@@ -2343,6 +2379,14 @@ export class HighwayWorld {
         if (i === 5 || i === 16) coastParts.push(headland(38 + i, i % 4));
         if (i === 3) coastParts.push(sailboat(68, 0.84));
         if (i === 14) coastParts.push(sailboat(112, 1.1));
+        if (this.enhanced) {
+          coastParts.push(treePanel(i + 4, 1, 30 + i % 6).translate(0, 0, 7));
+          if (i % 3 !== 1) {
+            const floors = 2 + (i * 7) % 4;
+            const house = cityBlock(10 + i % 5, floors, i + 1, gantryAtlas);
+            coastParts.push(placed(house, 38 + i % 9, floors * 1.6 - .3, -3, 0, .12 * (i % 5 - 2)));
+          }
+        }
         const coast = mergeAndDispose(coastParts);
         const forest = mergeAndDispose([
           bank(-1), bank(1), treePanel(i, 1, 18 + i % 5), treePanel(i + 3, -1, 19 + i % 4),
@@ -2351,7 +2395,16 @@ export class HighwayWorld {
         const city = buildings.geometry;
         // All 18 meshes share the same batch. Register each variant only once.
         buildings.userData.batchGeometries = [city, coast, forest];
-        landscapes.push({ city, coast, forest });
+        const variant = { city, coast, forest };
+        if (this.enhanced) {
+          for (const key of ['coast', 'city', 'forest']) {
+            const parts = [variant[key].clone(), roadsideShrubs(i, 1)];
+            if (key !== 'coast') parts.push(roadsideShrubs(i + 3, -1));
+            variant[key + 'Near'] = mergeAndDispose(parts);
+            buildings.userData.batchGeometries.push(variant[key + 'Near']);
+          }
+        }
+        landscapes.push(variant);
         segGroup.landscape = { mesh: buildings, variants: landscapes, cell: -1 };
         buildings.geometry = coast;
       }
@@ -2777,42 +2830,22 @@ export class HighwayWorld {
     const d0 = this.evalRoadDeriv1(s0);
     const y0 = isTrack ? this.evalTrackElevation(s0) : 0;
     const dy0 = isTrack ? this.evalTrackElevDeriv1(s0) : 0;
-    const zCache = this._zOffsetCache;
-    const yCache = this._zElevCache;
-    zCache.clear();
-    yCache.clear();
-
+    if (!this.roadSamples) this.indexRoadSamples();
+    const { z, x, y } = this.roadSamples;
     let maxAbsOffset = 0;
-    for (let j = 0; j < this.curvableGeometries.length; j++) {
-      const item = this.curvableGeometries[j];
-      const pos = item.geo.attributes.position;
-      const arr = pos.array;
-      const baseX = item.baseX;
-      const baseY = item.baseY;
-      const baseZ = item.baseZ;
-      const count = pos.count;
-
-      for (let i = 0; i < count; i++) {
-        const z = baseZ[i];
-        let off = zCache.get(z);
-        if (off === undefined) {
-          off = this.evalRoadCenterX(s0 - z) - c0 + z * d0;
-          zCache.set(z, off);
-          const absOff = Math.abs(off);
-          if (absOff > maxAbsOffset) maxAbsOffset = absOff;
-        }
-        arr[i * 3] = baseX[i] + off;
-
-        if (isTrack) {
-          let offY = yCache.get(z);
-          if (offY === undefined) {
-            offY = this.evalTrackElevation(s0 - z) - y0 + z * dy0;
-            yCache.set(z, offY);
-            const absY = Math.abs(offY);
-            if (absY > maxAbsOffset) maxAbsOffset = absY;
-          }
-          arr[i * 3 + 1] = baseY[i] + offY;
-        }
+    for (let i = 0; i < z.length; i++) {
+      x[i] = this.evalRoadCenterX(s0 - z[i]) - c0 + z[i] * d0;
+      maxAbsOffset = Math.max(maxAbsOffset, Math.abs(x[i]));
+      if (isTrack) {
+        y[i] = this.evalTrackElevation(s0 - z[i]) - y0 + z[i] * dy0;
+        maxAbsOffset = Math.max(maxAbsOffset, Math.abs(y[i]));
+      }
+    }
+    for (const { geo, baseX, baseY, samples } of this.curvableGeometries) {
+      const arr = geo.attributes.position.array;
+      for (let i = 0; i < samples.length; i++) {
+        arr[i * 3] = baseX[i] + x[samples[i]];
+        if (isTrack) arr[i * 3 + 1] = baseY[i] + y[samples[i]];
       }
     }
 
@@ -2853,10 +2886,13 @@ export class HighwayWorld {
         // Leave a clear sightline down the approach to the first tower.
         if (seg.gantry) seg.gantry.visible = (s > 40 && s < 2000) || s >= BRIDGE_END;
         const cell = Math.floor(s / 20);
-        if (cell !== land.cell) {
+        const near = this.enhanced && nearScenery(Math.abs(seg.position.z), cell === land.cell && land.near);
+        if (cell !== land.cell || land.near !== near) {
+          land.near = near;
           land.cell = cell;
           const variant = land.variants[sceneryVariant(s, land.variants.length)];
-          land.mesh.geometry = s < BRIDGE_START ? variant.coast : s < TUNNEL_END ? variant.city : variant.forest;
+          const key = s < BRIDGE_START ? 'coast' : s < TUNNEL_END ? 'city' : 'forest';
+          land.mesh.geometry = variant[near ? key + 'Near' : key];
         }
       }
       const zone = getZoneAt(trackS, this.roadMode);

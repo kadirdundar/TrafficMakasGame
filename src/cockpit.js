@@ -881,13 +881,14 @@ export class CarCockpit {
   // and a 30 Hz rear view is indistinguishable in a mirror this small.
   // mirrorDetail(on): called with true right before the mirror pass and false right after, so the
   // game can draw things in lighter detail in the mirror than in the main view (the traffic)
-  renderRearMirror(scene, mirrorDetail = null, busy = true) {
+  renderRearMirror(scene, mirrorDetail = null, busy = true, timings) {
     if (!this.renderer || this.exteriorView) return;
     this.resizeMirror();
     // Keep the original cadence near other drivers. An empty mirror needs
     // fewer readbacks, especially on the 2D cockpit.
     const interval = busy ? 2 : this.mirrorSaver ? 3 : 4;
     if (this.mirrorFrame++ % interval !== 0) return;
+    timings?.begin('mirror');
     const prevTarget = this.renderer.getRenderTarget();
     this.renderer.setRenderTarget(this.mirrorRenderTarget);
     this.renderer.clear();
@@ -899,6 +900,7 @@ export class CarCockpit {
 
     mirrorDetail?.(true);
     this.renderer.render(scene, this.mirrorCamera);
+    timings?.end();
     mirrorDetail?.(false);
 
     if (this.interior3d?.group && interiorWasVisible) {
@@ -909,6 +911,7 @@ export class CarCockpit {
       this.renderer.setRenderTarget(prevTarget);
       return true;
     }
+    const readStart = timings ? performance.now() : 0;
     this.renderer.readRenderTargetPixels(
       this.mirrorRenderTarget,
       0,
@@ -917,6 +920,7 @@ export class CarCockpit {
       this.mirrorH,
       this.mirrorPixels
     );
+    if (timings) timings.cpu.readback.push(performance.now() - readStart);
     this.renderer.setRenderTarget(prevTarget);
 
     // Flip horizontally (mirror reflection) and vertically (WebGL bottom-up to Canvas top-down)

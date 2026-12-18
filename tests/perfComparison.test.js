@@ -45,3 +45,46 @@ test('history is bounded to twelve recent runs', () => {
   for (let i = 0; i < 12; i++) compareRun(run({ camera: i }), store);
   assert.equal(compareRun(run(), store).rows, undefined);
 });
+
+test('engine revisions are reported without preventing matched comparisons', () => {
+  const store = storage();
+  compareRun(run({ threeRevision: '170' }), store);
+  const next = compareRun(run({ threeRevision: '184' }), store);
+  assert.equal(next.previousThreeRevision, '170');
+  assert.match(next.message, /r170 → r184/);
+  const repeat = compareRun(run({ threeRevision: '184' }), store);
+  assert.equal(repeat.previousThreeRevision, '184');
+  assert.match(repeat.message, /r184 → r184/);
+});
+
+test('a missing historical revision stays unknown', () => {
+  const store = storage();
+  compareRun(run(), store);
+  const result = compareRun(run({ threeRevision: '184' }), store);
+  assert.equal(result.previousThreeRevision, null);
+  assert.match(result.message, /sürüm bilinmiyor → r184/);
+});
+
+test('comparison shows hundredths of milliseconds only for passes present in both runs', () => {
+  const store = storage();
+  const timings = { cpuMs: { world: { avg: .08 } }, gpuMs: {} };
+  compareRun(run({ timings }), store);
+  timings.cpuMs.world.avg = .06;
+  timings.gpuMs.main = { avg: 5 };
+  const { rows } = compareRun(run({ timings }), store);
+  assert.deepEqual(rows.at(-1), ['Çevre CPU ort (ms)', '0,08 → 0,06 (-0,02)']);
+  assert.ok(!rows.some(([name]) => name.includes('GPU')));
+});
+
+test('paired graphics tests compare only matching routes and fixed resolutions', () => {
+  const store = storage();
+  const classic = { graphics: 'classic', adaptive: false };
+  const candidate = { graphics: 'coast', adaptive: false, compareGraphics: true };
+  compareRun(run(classic), store);
+  assert.equal(compareRun(run({ ...candidate, adaptive: true }), store).rows, undefined);
+  assert.equal(compareRun(run({ ...candidate, inView: { avg: 12 } }), store).rows, undefined);
+  assert.equal(compareRun(run({ ...candidate, compareGraphics: false }), store).rows, undefined);
+  const paired = compareRun(run(candidate), store);
+  assert.equal(paired.previousGraphics, 'classic');
+  assert.match(paired.message, /Klasik → Detaylı/);
+});

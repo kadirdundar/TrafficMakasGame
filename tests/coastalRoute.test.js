@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { PlaneGeometry } from 'three';
 import assert from 'node:assert/strict';
 import { HighwayWorld, getZoneAt, ZONE_CYCLE_LENGTH } from '../src/world.js';
 
@@ -35,5 +36,25 @@ test('road, steering and camera stay continuous across the route and loop seam',
     assert.equal(d1, highway.evalRoadDeriv1(s));
     assert.equal(d2, highway.evalRoadDeriv2(s));
     last = c;
+  }
+});
+
+test('road cross sections share slots and rebuild after geometry changes', () => {
+  const world = Object.create(HighwayWorld.prototype);
+  world.curvableGeometries = [];
+  const plane = depth => new PlaneGeometry(10, depth, 1, 2).rotateX(-Math.PI / 2);
+  const road = world.registerCurvableGeometry(plane(40));
+  const lines = world.registerCurvableGeometry(plane(40));
+  world.indexRoadSamples();
+  assert.deepEqual(road.samples, lines.samples);
+  assert.equal(world.roadSamples.z.length, 3);
+  const ground = world.registerCurvableGeometry(plane(80));
+  assert.equal(world.roadSamples, null);
+  world.indexRoadSamples();
+  assert.equal(world.roadSamples.z.length, 5);
+  for (const item of [road, lines, ground]) {
+    item.samples.forEach((slot, i) => {
+      assert.equal(world.roadSamples.z[slot], item.geo.attributes.position.getZ(i));
+    });
   }
 });

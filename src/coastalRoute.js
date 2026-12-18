@@ -37,7 +37,7 @@ const palettes = {
   night: ['#0d1528', '#172542', '#315078', '#966675', '#384368', '#292f50', '#161f38', '#234161', '#081329'],
 };
 
-function paintHorizon(ctx, key) {
+function paintHorizon(ctx, key, enhanced) {
   const random = randomSource(223);
   const colors = palettes[key];
   const night = key === 'night';
@@ -69,12 +69,12 @@ function paintHorizon(ctx, key) {
     ctx.lineTo(x + 24 + random() * 60, h - 0.8);
     ctx.fill();
   }
-  paintCoast(ctx, key, colors);
+  paintCoast(ctx, key, colors, enhanced);
 }
 
 // Work in the original 1024 x 96 landscape coordinates, at double resolution.
 // The coasts have the same shape across all weather rows, including during fades.
-function paintCoast(ctx, key, colors) {
+function paintCoast(ctx, key, colors, enhanced) {
   const rand = randomSource(3481);
   const day = key === 'day';
   const night = key === 'night';
@@ -100,6 +100,35 @@ function paintCoast(ctx, key, colors) {
     for (let i = 0; i <= 2048; i++) ctx.lineTo(i / 2, ridge(i / 2, layer) - rand() * 0.48);
     ctx.lineTo(1024, 69);
     ctx.fill();
+  }
+
+  if (enhanced) {
+    // A second shoreline painted once in the panorama. Keep the same skyline
+    // and window placement through day/night crossfades.
+    const skyline = randomSource(583);
+    for (const center of [74, 236, 396, 552, 745, 921]) {
+      for (let i = -10; i <= 10; i++) {
+        const x = center + i * 2.65;
+        const width = 1.3 + skyline() * 1.8;
+        const base = ridge(x, 2) + 1;
+        const h = 2 + (1 - Math.abs(i) / 12) * (2 + skyline() * 8);
+        ctx.fillStyle = colors[5];
+        ctx.fillRect(x, base - h, width, h);
+        ctx.fillStyle = colors[4];
+        ctx.fillRect(x, base - h, width * .3, h);
+        for (let y = base - h + .5; y < base - .3; y += .91) {
+          if (skyline() > .42) continue;
+          ctx.fillStyle = day ? '#c3d9df80' : '#ffd598a8';
+          ctx.fillRect(x + .4, y, width - .8, .32);
+        }
+      }
+    }
+    const mist = ctx.createLinearGradient(0, 51, 0, 69);
+    mist.addColorStop(0, colors[3] + '00');
+    mist.addColorStop(.8, colors[3] + '40');
+    mist.addColorStop(1, colors[3] + '00');
+    ctx.fillStyle = mist;
+    ctx.fillRect(0, 51, 1024, 18);
   }
 
   // Small clusters of hillside homes, with one shaded wall and roof per house.
@@ -169,7 +198,7 @@ function paintCoast(ctx, key, colors) {
   ctx.fillRect(0, 84, 1024, 12);
 }
 
-export function createHorizon(keep) {
+export function createHorizon(keep, enhanced) {
   const canvas = document.createElement('canvas');
   canvas.width = 2048;
   canvas.height = 576;
@@ -180,7 +209,7 @@ export function createHorizon(keep) {
     ctx.beginPath();
     ctx.rect(0, 0, 1024, 96);
     ctx.clip();
-    paintHorizon(ctx, key);
+    paintHorizon(ctx, key, enhanced);
     ctx.restore();
     ctx.translate(0, 96);
   }
@@ -411,4 +440,16 @@ export function createSuspensionBridge(half, keep) {
   parts.forEach((part) => part.dispose());
   const mat = keep(new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide }));
   return new THREE.Mesh(geo, mat);
+}
+
+// The same tree line and houses remain at both distances. Only small
+// foreground clusters use a different mesh. A dead band avoids flicker.
+export function nearScenery(distance, previous) {
+  return distance < (previous ? 130 : 110);
+}
+
+export function roadsideShrubs(index, side) {
+  return treePanel(index + 1, side, 0)
+    .scale(.46, .19 + .025 * (index % 4), .48)
+    .translate(side * (12.8 + index % 3), 0, index % 2 ? 5 : -5);
 }

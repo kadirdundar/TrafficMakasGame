@@ -37,6 +37,8 @@ export class MenuUIController {
       g._viewH = h;
       g.updateCameraProjection();
       g.renderer.setSize(w, h, false);
+      g.resolution.applied = null;
+      g.resolution.apply(g.renderer);
       if (g.uiState !== 'menu') g.coveredRenderDue = true; // a resize clears the drawing
     };
     window.addEventListener('resize', resize);
@@ -428,7 +430,10 @@ export class MenuUIController {
     // straight away and startReplay for the replay car if the player is quicker.
     const loadDriveModels = () => {
       if (g.selectedCar !== carId || (shown && g.uiState !== 'menu')) return; // not mid-drive
-      g.cockpit?.setCarType(carId, g.cabinEyeAnchor());
+      const previous = g.cockpit.interior3d;
+      g.cockpit.setCarType(carId, g.cabinEyeAnchor()).then(() => {
+        if (g.paused && g.selectedCar === carId && previous !== g.cockpit.interior3d) g.warmCoveredRoad();
+      });
       g.replay?.ensurePlayerExteriorModel(carId, g.selectedPaintSlot || 0, g.fittedParts());
     };
     if (shown && g.uiState === 'menu') {
@@ -695,6 +700,10 @@ export class MenuUIController {
     const g = this.game;
     g.uiState = state;
     g.paused = state !== 'drive';
+    if (g.paused) {
+      g.resolution.reset();
+      g.resolution.apply(g.renderer);
+    }
     // The pause card and the countdown show the road as it stands; the menu hides it
     if (state !== 'menu') g.coveredRenderDue = true;
     document.body.dataset.ui = state;

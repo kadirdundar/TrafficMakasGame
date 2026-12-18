@@ -11,6 +11,7 @@ import { TrafficManager } from './traffic.js';
 import { RoadClosures } from './roadClosures.js';
 import { DayCycle } from './dayCycle.js';
 import { MultiplayerManager, SLOT_START_X, normPaintSlot, paintHexOf } from './multiplayer.js';
+import { DriveResolution } from './driveResolution.js';
 import { FrameCap } from './frameCap.js';
 import { CarFire } from './carFire.js';
 import { A8Showroom } from './showroom.js';
@@ -109,7 +110,11 @@ class OtobanMakasGame {
     this.camera.rotation.order = 'YXZ';
 
     // Subsystems
-    this.world = new HighwayWorld(this.scene);
+    const graphics = new URLSearchParams(location.search);
+    this.compareGraphics = graphics.has('ab');
+    this.enhanced = !graphics.has('classic');
+    this.resolution = new DriveResolution(graphics.has('adaptive'));
+    this.world = new HighwayWorld(this.scene, this.enhanced);
     this.cockpit = new CarCockpit(this.renderer);
     this.scene.add(this.cockpit.group);
     // Flames on our own bonnet after a crash, in front of the windscreen
@@ -419,6 +424,9 @@ class OtobanMakasGame {
         camera: CAMERA_PRESETS[this.cameraPresetIndex].name,
         cockpit: this.cockpit.is3D ? '3D' : '2D',
         power: this.powerMode,
+        graphics: this.enhanced ? 'coast' : 'classic',
+        adaptive: this.resolution.enabled,
+        compareGraphics: this.compareGraphics,
         steer: this.steerMode,
         online: this.multiplayer.connected,
       }),
@@ -540,12 +548,14 @@ class OtobanMakasGame {
     } catch (_) {}
     this.cockpit.mirrorSaver = mode === 'saver';
     this.frameCap.set(fps);
+    this.resolution.reset();
     this.maxPixelRatio = drawPixelRatio(mode);
     if (changed || this.pixelRatio !== this.maxPixelRatio) {
       this.pixelRatio = this.startPixelRatio();
       this.renderer.setPixelRatio(this.pixelRatio);
       Object.assign(this.perf, { frames: 0, elapsed: 0, calls: 0 });
     }
+    this.resolution.apply(this.renderer);
     this.showroom?.setPowerMode(fps, pixelRatio);
     document.querySelectorAll('#power-mode-group [data-power]').forEach((btn) => {
       const on = btn.dataset.power === mode;
@@ -573,7 +583,13 @@ class OtobanMakasGame {
     this.menuMusic?.fadeOut(0.4);
     this.sound.init();
     this.sound.setRainAmbience(this.world.weatherKey === 'rain');
-    this.warmShaders();
+    const warmStart = performance.now();
+    const prepared = this.preparedRoad === this.world.roadMode &&
+      this.preparedCabin === this.cockpit.interior3d && this.preparedWeather === this.world.weatherKey;
+    if (!prepared) this.warmShaders();
+    if (this.perfProbe.state === 'armed') {
+      this.perfProbe.startup = { prepared, syncWarmMs: Math.round(performance.now() - warmStart) };
+    }
     this.runActive = true;
     this.hasStartedDriving = true;
     this.daily.refresh();
@@ -589,14 +605,11 @@ class OtobanMakasGame {
   // queue up, so the one after the traffic models arrive only does what they added. Not while
   // driving: that draws anyway.
   warmCoveredRoad() {
-    this.warmsPending = (this.warmsPending ?? 0) + 1;
+    this.preparedRoad = null;
+    const revision = this.warmRevision = (this.warmRevision || 0) + 1;
     this.warmQueue = (this.warmQueue ?? Promise.resolve())
-      .then(() => this.warmCoveredRoadNow())
-      .catch(() => {})
-      .finally(() => {
-        // Drawn once the last one queued is through, with everything it has prepared
-        if (--this.warmsPending === 0 && this.paused) this.coveredRenderDue = true;
-      });
+      .then(() => this.warmCoveredRoadNow(revision))
+      .catch(err => console.warn('Yol ön hazırlığı tamamlanamadı', err));
     return this.warmQueue;
   }
 
@@ -622,25 +635,58 @@ class OtobanMakasGame {
     }
   }
 
-  async warmCoveredRoadNow() {
-    const nextFrame = () => new Promise((resolve) => requestAnimationFrame(resolve));
-    if (!this.paused) return;
-    this.drawBatcher.update(); // its batches are meshes of their own, with their own shaders
+  async warmCoveredRoadNow(revision) {
+    const nextFrame = () => new Promise(resolve => requestAnimationFrame(resolve));
+    const road = this.world.roadMode;
+    const weather = this.world.weatherKey;
+    const cabin = this.cockpit.interior3d;
+    const current = () => this.paused && this.warmRevision === revision &&
+      road === this.world.roadMode && weather === this.world.weatherKey && cabin === this.cockpit.interior3d;
+    if (!current()) return;
+    this.drawBatcher.update();
     const textures = new Set();
-    this.scene.traverse((o) => {
-      [o.material].flat().forEach((m) => m && Object.values(m).forEach((v) => v?.isTexture && textures.add(v)));
+    this.scene.traverse(o => {
+      for (const m of [o.material].flat()) {
+        if (m) for (const v of Object.values(m)) if (v?.isTexture && !v.isRenderTargetTexture) textures.add(v);
+      }
     });
     let n = 0;
     for (const texture of textures) {
-      if (!this.paused) return;
-      this.renderer.initTexture(texture); // already uploaded: only looked up
-      if (++n % 3 === 0) await nextFrame();
+      if (!current()) return;
+      this.renderer.initTexture(texture);
+      if (++n % 4 === 0) await nextFrame();
     }
-    for (const object of [...this.scene.children]) {
-      if (!this.paused) return;
-      await this.renderer.compileAsync(object, this.camera, this.scene);
-      await this.cockpit.compileRearMirrorAsync(object, this.scene);
+    // Submit several objects per frame. On Safari each compileAsync can have
+    // a 10 ms minimum wait even for an already compiled material.
+    const children = [...this.scene.children];
+    for (let i = 0; i < children.length; i += 8) {
+      if (!current()) return;
+      const jobs = [];
+      for (const object of children.slice(i, i + 8)) {
+        jobs.push(this.renderer.compileAsync(object, this.camera, this.scene));
+        jobs.push(this.cockpit.compileRearMirrorAsync(object, this.scene));
+      }
+      await Promise.all(jobs);
       await nextFrame();
+    }
+    if (!current()) return;
+    this.warmTunnel();
+    this.preparedRoad = road;
+    this.preparedCabin = cabin;
+    this.preparedWeather = weather;
+    this.coveredRenderDue = true;
+  }
+
+  warmTunnel() {
+    if (this.tunnelReady) return;
+    const environment = this.scene.environment;
+    try {
+      this.scene.environment = this.world.environments.tunnel;
+      // One reflective mesh triggers the shared PMREM preparation.
+      this.renderer.compile(this.world.roadMesh, this.camera, this.scene);
+      this.tunnelReady = true;
+    } finally {
+      this.scene.environment = environment;
     }
   }
 
@@ -651,12 +697,7 @@ class OtobanMakasGame {
   // glows, tunnel and track scenery); shaders already built are only looked up.
   warmShaders() {
     this.drawBatcher.update();
-    // The tunnel's reflections are prepared too (each environment is filtered the first time it
-    // is drawn with), so driving into the first tunnel does not stall a frame
-    const environment = this.scene.environment;
-    this.scene.environment = this.world.environments.tunnel;
-    this.renderer.compile(this.scene, this.camera);
-    this.scene.environment = environment;
+    this.warmTunnel();
     this.cockpit.compileRearMirror(this.scene);
     this.renderer.compile(this.scene, this.camera);
   }
@@ -778,6 +819,7 @@ class OtobanMakasGame {
       return;
     }
 
+    this.preparedRoad = null;
     this.world.setRoadLayout(mode);
     this.drawBatcher.refresh();
     this.traffic.setRoadMode(mode);
@@ -835,9 +877,7 @@ class OtobanMakasGame {
     return this.maxPixelRatio;
   }
 
-  // Frame-rate meter, updated once per second of frames. The render scale stays fixed.
-  // FPS meter only: the render scale is fixed per power mode since 3c2dd7e (resizing the canvas
-  // mid-drive stuttered on phones)
+  // The canvas allocation stays fixed. Adaptive mode changes only the viewport.
   measureFrameRate(frameSec) {
     const p = this.perf;
     if (frameSec > 1) return; // tab was in the background: not a representative frame
@@ -850,7 +890,7 @@ class OtobanMakasGame {
     p.frames = 0;
     p.elapsed = 0;
     p.calls = 0;
-    this.hud.updateFpsMeter(`${Math.round(fps)} FPS · ${this.pixelRatio.toFixed(2)}x · ${calls} çizim`);
+    this.hud.updateFpsMeter(`${Math.round(fps)} FPS · ${(this.pixelRatio * this.resolution.scale).toFixed(2)}x · ${calls} çizim`);
   }
 
   // Runs every display frame (renderer.setAnimationLoop); frameCap skips the extra ones
@@ -862,12 +902,17 @@ class OtobanMakasGame {
     const dt = Math.min(0.05, frameSec);
     this.lastTime = now;
     // Only judge the frame rate while the road is actually drawn every frame (not in the garage)
-    if (!this.paused) this.measureFrameRate(frameSec);
+    if (!this.paused) {
+      this.resolution.step(frameSec, POWER_MODES[this.powerMode].fps);
+      this.resolution.apply(this.renderer);
+      this.measureFrameRate(frameSec);
+    }
     this.renderer.info.reset();
     this.carShadows.frame();
     this.drawBatcher.frame();
     updateShadowSun(this);
 
+    const timings = this.paused ? undefined : this.perfProbe.beginFrame(frameSec);
     if (!this.paused && this.multiplayer.connected) {
       // Online everyone shares the host's clock: a hitch frame (notification, GC, ...) is caught up
       // in 50 ms steps. Dropping that time would put this car behind the synced traffic, and the
@@ -875,11 +920,11 @@ class OtobanMakasGame {
       let remaining = Math.min(0.5, frameSec);
       while (remaining > 0.001) {
         const step = Math.min(0.05, remaining);
-        this.updatePhysics(step);
+        this.updatePhysics(step, timings);
         remaining -= step;
       }
     } else if (!this.paused) {
-      this.updatePhysics(dt);
+      this.updatePhysics(dt, timings);
     } else if (this.replay?.active) {
       // While watching the 10-second Drone Replay in the pause menu:
       // keep multiplayer heartbeats alive in the background, and render from the aerial drone camera!
@@ -955,20 +1000,26 @@ class OtobanMakasGame {
 
     // 1. Render real-time Rear-View & Wing Mirror texture (the traffic in it from its light copies)
     const busy = this.multiplayer.connected || this.traffic.hasRearTraffic;
-    const measuring = !this.paused && this.perfProbe.state === 'recording';
-    const mirrorStart = measuring ? performance.now() : 0;
-    const mirrorDrawn = this.cockpit.renderRearMirror(this.scene, this.mirrorDetail, busy);
-    if (measuring && mirrorDrawn) this.perfProbe.mirrorPass(performance.now() - mirrorStart);
+    if (timings) timings.cpu.world.push(timings.world);
+    const mirrorStart = timings ? performance.now() : 0;
+    const mirrorDrawn = this.cockpit.renderRearMirror(this.scene, this.mirrorDetail, busy, timings);
+    if (timings && mirrorDrawn) this.perfProbe.mirrorPass(performance.now() - mirrorStart);
 
     // 2. Render main First-Person Cockpit Camera
+    const mainStart = timings ? performance.now() : 0;
+    timings?.begin('main');
     renderMainView(this.renderer, this.scene, this.camera, mirrorDrawn);
+    if (timings) {
+      timings.end();
+      timings.cpu.main.push(performance.now() - mainStart);
+    }
 
-    if (!this.paused) this.perfProbe.frame(frameSec, performance.now() - now, this.pixelRatio,
+    if (!this.paused) this.perfProbe.frame(frameSec, performance.now() - now, this.pixelRatio * this.resolution.scale,
       this.world, this.camera, this.traffic.vehicles);
   }
 
   // Thin delegation wrappers keeping window.__game and inter-module callers compatible
-  updatePhysics(dt) { updatePhysics(this, dt); }
+  updatePhysics(dt, timings) { updatePhysics(this, dt, timings); }
   updateHUD() { this.hud.updateHUD(); }
   setHudText(id, value) { this.hud.setHudText(id, value); }
   showMakasNotification(title, points, style) { this.hud.showMakasNotification(title, points, style); }

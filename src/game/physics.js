@@ -306,7 +306,7 @@ export function updateRoadDriving(g, dt, { throttle, steerShare, phys, speedRati
   }
 }
 
-export function updatePhysics(g, dt) {
+export function updatePhysics(g, dt, timings) {
   // 1. Determine throttle & brake input (a burning car no longer answers the controls)
   const burning = Boolean(g.burning);
   const throttle = burning ? 0 : g.keys.gas ? 1.0 : g.touchThrottle;
@@ -580,6 +580,7 @@ export function updatePhysics(g, dt) {
     g.world
   );
 
+  const worldStart = timings ? performance.now() : 0;
   g.world.update(
     dt,
     speedMs,
@@ -588,6 +589,7 @@ export function updatePhysics(g, dt) {
     g.multiplayer.localWorldDistM
   );
 
+  if (timings) timings.world += performance.now() - worldStart;
   const playerZone = g.world.getCurrentZone();
   if (playerZone !== g.lastZone) {
     const prev = g.lastZone;

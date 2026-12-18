@@ -1,5 +1,6 @@
+import { PassTimings } from './passTimings.js';
 import { compareRun } from './perfComparison.js';
-import { Frustum, Matrix4, Sphere } from 'three';
+import { Frustum, Matrix4, REVISION, Sphere } from 'three';
 import { routeDistance, BRIDGE_START, TUNNEL_END } from './coastalRoute.js';
 
 export function probeZone(world) {
@@ -54,10 +55,13 @@ export class PerfProbe {
 
   arm() {
     this.closeCard();
+    this.timings?.dispose();
+    this.timings = new PassTimings(this.renderer.getContext());
     this.state = 'armed';
     this.n = 0;
     this.drivenSec = 0;
     this.warmMaxMs = 0;
+    this.startup = null;
     this.calls = { sum: 0, max: 0 };
     this.tris = { sum: 0, max: 0 };
     this.zones = {};
@@ -71,9 +75,15 @@ export class PerfProbe {
     this.showBadge('⏱ Ölçüm hazır · bir sürüş başlat');
   }
 
+  beginFrame(frameSec) {
+    if (this.state !== 'recording' || frameSec > 1 || this.drivenSec + frameSec <= WARMUP_SEC) return;
+    this.timings.startFrame();
+    return this.timings;
+  }
+
   // CPU submission time includes scene preparation and 2D readback, not GPU timing.
   mirrorPass(ms) {
-    if (this.drivenSec <= WARMUP_SEC) return;
+    this.timings.cpu.mirror.push(ms);
     const m = this.mirror;
     m.passes++;
     m.ms += ms;
@@ -83,7 +93,7 @@ export class PerfProbe {
 
   // Called once per driven frame, after both render passes. frameSec: time since the previous
   // frame; workMs: JS time spent on this frame (physics + submitting draw calls; the GPU runs
-  // after it, so a frame can be slow while workMs is small — that means the GPU is the limit).
+  // after it, so a frame can be slow while workMs is small — the GPU or frame scheduling may be limiting).
   frame(frameSec, workMs, pixelRatio, world, camera, vehicles) {
     if (this.state !== 'armed' && this.state !== 'recording') return;
     if (frameSec > 1) return; // app was in the background
@@ -153,8 +163,13 @@ export class PerfProbe {
     this.state = 'done';
     this.hideBadge();
     this.result = this.summarize();
+    this.result.timings = this.timings.finish();
+    this.timings = null;
     const comparison = compareRun(this.result);
-    if (comparison.previousAt) this.result.previousAt = comparison.previousAt;
+    if (comparison.previousAt) {
+      this.result.previousAt = comparison.previousAt;
+      this.result.previousThreeRevision = comparison.previousThreeRevision;
+    }
     console.info('[perf]', JSON.stringify(this.result));
     this.onDone?.();
     this.showCard(this.result, comparison);
@@ -182,7 +197,9 @@ export class PerfProbe {
     const ios = ua.match(/OS (\d+)_(\d+)/);
 
     return {
-      v: 2,
+      v: 4,
+      startup: this.startup,
+      threeRevision: REVISION,
       viewport: this.renderer.domElement.width + 'x' + this.renderer.domElement.height,
       settingsChanged: this.settingsChanged,
       inView: { avg: r1(this.visible.sum / (n || 1)), max: this.visible.max },
@@ -245,19 +262,33 @@ export class PerfProbe {
     card.setAttribute('role', 'dialog');
     card.setAttribute('aria-label', 'Performans ölçümü sonucu');
 
+    const { cpuMs, gpuMs, gpuSupported } = result.timings;
+    const times = t => t ? t.avg + ' / ' + t.p95 : 'Örnek yok';
+    const gpu = t => gpuSupported ? times(t) : 'Desteklenmiyor';
     const rows = [
       ['Kamera · trafik', result.camera + ' · ' + ({ performance: 'Performans', balanced: 'Dengeli', high: 'Yüksek' })[result.trafficQuality]],
+      ['Grafik · çözünürlük', (result.graphics === 'classic' ? 'Klasik' : 'Detaylı') + (result.adaptive ? ' · Otomatik' : ' · Sabit')],
+      ['Başlangıç en uzun kare (ms)', result.hitches.startMax],
+      ...(result.startup ? [['Sürüşte shader hazırlığı (ms)', result.startup.prepared ? 'Önceden hazır' : result.startup.syncWarmMs]] : []),
       ['Ortalama FPS', result.fps.avg],
       ['En kötü %1 FPS', result.fps.low1],
       ['FPS (ilk / orta / son üçte bir)', result.fps.thirds.join(' / ')],
       ['Kare süresi p95 / maks (ms)', `${result.frameMs.p95} / ${result.frameMs.max}`],
       ['JS iş süresi ort / p95 (ms)', `${result.workMs.avg} / ${result.workMs.p95}`],
+      ['Çevre CPU ort / p95 (ms)', times(cpuMs.world)],
+      ['Ana CPU ort / p95 (ms)', times(cpuMs.main)],
+      ['Ana GPU ort / p95 (ms)', gpu(gpuMs.main)],
+      ...(result.mirror.passes ? [
+        ['Ayna CPU ort / p95 (ms)', times(cpuMs.mirror)],
+        ['Ayna GPU ort / p95 (ms)', gpu(gpuMs.mirror)],
+      ] : []),
+      ...(cpuMs.readback ? [['2D piksel okuma ort / p95 (ms)', times(cpuMs.readback)]] : []),
       ['Takılma >33 / >50 / >100 ms', `${result.hitches.over33} / ${result.hitches.over50} / ${result.hitches.over100}`],
       ['Çözünürlük (başta → en düşük)', `${result.pixelRatio.start}x → ${result.pixelRatio.min}x (${result.pixelRatio.drops} düşüş)`],
       ['Çizim çağrısı ort / maks', `${result.draws.avg} / ${result.draws.max}`],
       ['Üçgen ort', result.tris.avg.toLocaleString('tr-TR')],
       ['Kadrajda araç ort / maks', result.inView.avg + ' / ' + result.inView.max],
-      ['Ayna CPU (ms) / çizim', result.mirror.passes ? result.mirror.cpuMs + ' / ' + result.mirror.calls : 'Kapalı'],
+      ['Ayna çizim / üçgen', result.mirror.passes ? result.mirror.calls + ' / ' + result.mirror.triangles : 'Kapalı'],
       ...Object.entries(result.zones).map(([key, zone]) => [
         ({ coast: 'Sahil', bridge: 'Köprü', city: 'Şehir', tunnel: 'Tünel', forest: 'Orman', track: 'Pist', twoway: 'Gidiş-geliş' })[key] || key,
         zone.fps + ' FPS · ' + zone.sec + ' sn',
@@ -265,7 +296,7 @@ export class PerfProbe {
     ];
 
     const title = document.createElement('h2');
-    title.textContent = 'Performans ölçümü';
+    title.textContent = 'Performans ölçümü · Three.js r' + result.threeRevision;
     const summary = document.createElement('p');
     summary.textContent = comparison.message;
     const text = document.createElement('textarea');
