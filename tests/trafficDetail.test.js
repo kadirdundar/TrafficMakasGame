@@ -36,6 +36,14 @@ test('standard traffic uses shared lighter meshes and restores lamps and geometr
   assert.equal(traffic.vehicles.length, 24);
   for (const { visual, mesh } of traffic.vehicles) {
     mesh.visible = true;
+    // The plate stays in the batch across the old 25 m cutoff, in every mode.
+    const plate = visual.body.children.find(part => part.material.map);
+    for (const mode of ['performance', 'balanced', 'high']) {
+      for (const distance of [50, 49, 26, 24]) {
+        visual.setDistance(distance, mode);
+        assert.equal(plate.visible, distance < 50);
+      }
+    }
     const counts = [5, 40, 80, 150].map(d => {
       visual.setDistance(d);
       return triangles(mesh);
@@ -60,5 +68,16 @@ test('standard traffic uses shared lighter meshes and restores lamps and geometr
       assert.equal(part.visible, true);
       assert.equal(part.geometry, geometry);
     }
+  }
+});
+
+test('balanced traffic detail follows speed without overriding quality or flickering', () => {
+  for (const [speed, threshold] of [[0, 30], [100, 30], [140, 25], [180, 20], [250, 15], [350, 15]]) {
+    assert.equal(trafficDetail(threshold, 0, 'balanced', speed), 1);
+    assert.equal(trafficDetail(threshold - 1, 0, 'balanced', speed), 0);
+    assert.equal(trafficDetail(threshold - 1, 1, 'balanced', speed), 1);
+    assert.equal(trafficDetail(threshold - 4, 1, 'balanced', speed), 0);
+    assert.equal(trafficDetail(25, 0, 'high', speed), 0);
+    assert.equal(trafficDetail(25, 0, 'performance', speed), 1);
   }
 });

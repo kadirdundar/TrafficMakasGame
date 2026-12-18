@@ -834,8 +834,8 @@ export class CarCockpit {
 
   // The rear-view mirror covers ~14% of the screen width; match that in device pixels
   resizeMirror() {
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const w = Math.max(160, Math.min(512, Math.round((window.innerWidth * dpr * 0.15) / 16) * 16));
+    const dpr = Math.min(window.devicePixelRatio || 1, this.mirrorSaver ? 1.25 : 2);
+    const w = Math.max(this.mirrorSaver ? 128 : 160, Math.min(512, Math.round((window.innerWidth * dpr * 0.15) / 16) * 16));
     if (w === this.mirrorW) return;
     this.mirrorW = w;
     this.mirrorH = w / 2;
@@ -881,10 +881,13 @@ export class CarCockpit {
   // and a 30 Hz rear view is indistinguishable in a mirror this small.
   // mirrorDetail(on): called with true right before the mirror pass and false right after, so the
   // game can draw things in lighter detail in the mirror than in the main view (the traffic)
-  renderRearMirror(scene, mirrorDetail = null) {
+  renderRearMirror(scene, mirrorDetail = null, busy = true) {
     if (!this.renderer || this.exteriorView) return;
     this.resizeMirror();
-    if (this.mirrorFrame++ % 2 !== 0) return;
+    // Keep the original cadence near other drivers. An empty mirror needs
+    // fewer readbacks, especially on the 2D cockpit.
+    const interval = busy ? 2 : this.mirrorSaver ? 3 : 4;
+    if (this.mirrorFrame++ % interval !== 0) return;
     const prevTarget = this.renderer.getRenderTarget();
     this.renderer.setRenderTarget(this.mirrorRenderTarget);
     this.renderer.clear();
@@ -904,7 +907,7 @@ export class CarCockpit {
     if (this.is3D) {
       // The 3D mirror glass samples the render target directly: no GPU->CPU readback
       this.renderer.setRenderTarget(prevTarget);
-      return;
+      return true;
     }
     this.renderer.readRenderTargetPixels(
       this.mirrorRenderTarget,
@@ -930,6 +933,7 @@ export class CarCockpit {
       }
     }
     this.mirrorCtx.putImageData(this.mirrorImgData, 0, 0);
+    return true;
   }
 
   update(dt, state, nearbyCars = []) {

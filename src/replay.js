@@ -879,7 +879,7 @@ export class DroneReplayManager {
       const isBraking = (flags & 2) !== 0;
       const blinkLeft = (flags & 4) !== 0;
       const blinkRight = (flags & 8) !== 0;
-      car.visual.setDistance(Math.abs(cz), this.traffic.quality);
+      car.visual.setDistance(Math.abs(cz), this.traffic.quality, speedKmh);
       car.visual.setBraking(isBraking);
       car.leftBlinker.visible = blinkLeft && blinkState;
       car.rightBlinker.visible = blinkRight && blinkState;

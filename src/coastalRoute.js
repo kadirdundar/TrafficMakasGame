@@ -32,7 +32,7 @@ function randomSource(seed) {
 // Three prepainted horizons in a single mipmapped texture. No bridge in the
 // artwork: both towers and all the suspension cables are in world space.
 const palettes = {
-  day: ['#4a89dc', '#75afe7', '#cee7fa', '#e7edf0', '#90afbe', '#608695', '#375464', '#539fb3', '#204668'],
+  day: ['#4a89dc', '#75afe7', '#cee7fa', '#e7edf0', '#90afbe', '#608695', '#365b60', '#397f99', '#144568'],
   sunset: ['#2c1630', '#995279', '#f58d69', '#ffdb98', '#ac5962', '#753f56', '#392e47', '#cf746b', '#352d4b'],
   night: ['#0d1528', '#172542', '#315078', '#966675', '#384368', '#292f50', '#161f38', '#234161', '#081329'],
 };
@@ -69,41 +69,112 @@ function paintHorizon(ctx, key) {
     ctx.lineTo(x + 24 + random() * 60, h - 0.8);
     ctx.fill();
   }
-  const sea = ctx.createLinearGradient(0, 69, 0, 96);
-  sea.addColorStop(0, colors[7]);
-  sea.addColorStop(1, colors[8]);
-  ctx.fillStyle = sea;
-  ctx.fillRect(0, 69, 1024, 27);
-  for (let i = 0; i < 1100; i++) {
-    const x = random() * 1024;
-    ctx.fillStyle = Math.abs(x - 664) < random() * 30 ? '#ffe2aa91' : '#92c6eb40';
-    ctx.fillRect(x, 69 + random() * 26, 1 + random() * 5, 0.6);
-  }
-  // The lowest edge stretches below the roadside in wide chase views.
-  ctx.fillStyle = colors[8];
-  ctx.fillRect(0, 91, 1024, 5);
+  paintCoast(ctx, key, colors);
+}
+
+// Work in the original 1024 x 96 landscape coordinates, at double resolution.
+// The coasts have the same shape across all weather rows, including during fades.
+function paintCoast(ctx, key, colors) {
+  const rand = randomSource(3481);
+  const day = key === 'day';
+  const night = key === 'night';
+  const water = ctx.createLinearGradient(0, 69, 0, 93);
+  water.addColorStop(0, day ? '#91c3ce' : night ? '#405674' : '#e8a47c');
+  water.addColorStop(0.24, colors[7]);
+  water.addColorStop(1, colors[8]);
+  ctx.fillStyle = water;
+  ctx.fillRect(0, 68, 1024, 28);
+
+  const ridge = (x, layer) => {
+    const a = x * Math.PI / 512;
+    return 53 + layer * 5 + 3.2 * Math.sin(5 * a + layer * 2)
+      + 1.6 * Math.sin(13 * a + layer) + Math.sin(29 * a) * 0.7 + Math.sin(66 * a) * 0.34;
+  };
   for (let layer = 0; layer < 3; layer++) {
-    for (let x = 0; x < 1024; x++) {
-      const a = x * Math.PI / 512;
-      const h = 54 + layer * 5 + Math.sin(a * 5 + layer * 2) * 4 + Math.sin(a * 16) * 2 - random() * 2;
-      ctx.fillStyle = colors[4 + layer];
-      ctx.fillRect(x, h, 1, 69 - h);
-      if (layer === 2 && random() < 0.45) {
-        ctx.fillRect(x, h - random() * 3, 2, 4);
-        if (key !== 'day') {
-          ctx.fillStyle = random() < 0.5 ? '#ffce88' : '#ff9a66';
-          ctx.fillRect(x, h + random() * (69 - h), 1, 0.85);
-        }
-      }
+    const haze = ctx.createLinearGradient(0, 48 + layer * 5, 0, 69);
+    haze.addColorStop(0, colors[4 + layer]);
+    haze.addColorStop(1, colors[3 + layer]);
+    ctx.fillStyle = haze;
+    ctx.beginPath();
+    ctx.moveTo(0, 69);
+    for (let i = 0; i <= 2048; i++) ctx.lineTo(i / 2, ridge(i / 2, layer) - rand() * 0.48);
+    ctx.lineTo(1024, 69);
+    ctx.fill();
+  }
+
+  // Small clusters of hillside homes, with one shaded wall and roof per house.
+  const walls = day ? ['#d9d3bf', '#b6c3bf', '#e0c1a2'] : night
+    ? ['#27354b', '#354059', '#202a40'] : ['#b77b68', '#935969', '#704657'];
+  const lamp = day ? '#fff2cd' : '#ffcf87';
+  for (let i = 0; i < 800; i++) {
+    const x = rand() * 1024;
+    const base = 68.8 - rand() ** 2 * (68 - ridge(x, 2));
+    const w = 1.3 + rand() * 2.4;
+    const h = 0.8 + rand() * 1.9;
+    if (Math.sin(x * 0.13) + Math.cos(x * 0.059) < -0.65) continue;
+    ctx.fillStyle = walls[i % 3];
+    ctx.fillRect(x, base - h, w, h);
+    ctx.fillStyle = night ? '#131c33' : '#253e5599';
+    ctx.fillRect(x, base - h, w * 0.35, h);
+    ctx.fillStyle = day ? '#9e6852' : '#37283a';
+    ctx.beginPath();
+    ctx.moveTo(x - 0.15, base - h);
+    ctx.lineTo(x + w * 0.46, base - h - 0.55);
+    ctx.lineTo(x + w + 0.15, base - h);
+    ctx.fill();
+    ctx.fillStyle = day ? '#476071' : lamp;
+    ctx.fillRect(x + w * 0.54, base - h + 0.55, 0.5, 0.46);
+    if (h > 2) ctx.fillRect(x + w * 0.54, base - 0.7, 0.5, 0.46);
+  }
+  // Tree clusters break up the repeating roofline.
+  ctx.fillStyle = day ? '#345953' : night ? '#142135' : '#412e44';
+  for (let i = 0; i < 520; i++) {
+    const x = rand() * 1024;
+    const y = 68.8 - rand() * (68 - ridge(x, 2));
+    ctx.beginPath();
+    ctx.ellipse(x, y - 0.75, 0.4 + rand() * 0.7, 0.8 + rand() * 1.2, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.fillStyle = colors[6];
+  ctx.fillRect(0, 68.5, 1024, 0.55);
+
+  // Broken, perspective-scaled ripples and long reflections below the quay lights.
+  for (let i = 0; i < 220; i++) {
+    const x = rand() * 1024;
+    ctx.fillStyle = day ? '#def0ee99' : lamp;
+    ctx.fillRect(x, 68.1, 0.7, 0.5);
+    ctx.fillStyle = day ? '#31546138' : '#ffad594d';
+    for (let j = 0; j < 6; j++) {
+      const d = rand() ** 2 * 6;
+      ctx.fillRect(x - 0.5 + (rand() - 0.5) * d, 69 + d, 0.5 + rand(), 0.3);
     }
   }
+  for (let i = 0; i < 3600; i++) {
+    const x = rand() * 1024;
+    const d = rand() * 24;
+    ctx.fillStyle = i % 2 ? '#c1e5fc38' : '#03264633';
+    ctx.fillRect(x, 69 + d, 0.6 + rand() * (1 + d * 0.25), 0.18 + d * 0.014);
+  }
+  ctx.fillStyle = night ? '#c2e0ff80' : '#ffefc58c';
+  for (let i = 0; i < 180; i++) {
+    const d = rand() * 22;
+    const dx = (rand() + rand() - 1) * (6 + d * 1.3);
+    ctx.fillRect(663 + dx, 69 + d, 0.4 + rand() * 3, 0.26);
+  }
+  // Fade out the ripples before the panorama clamps in wide chase views.
+  const near = ctx.createLinearGradient(0, 84, 0, 92);
+  near.addColorStop(0, colors[8] + '00');
+  near.addColorStop(1, colors[8]);
+  ctx.fillStyle = near;
+  ctx.fillRect(0, 84, 1024, 12);
 }
 
 export function createHorizon(keep) {
   const canvas = document.createElement('canvas');
-  canvas.width = 1024;
-  canvas.height = 288;
+  canvas.width = 2048;
+  canvas.height = 576;
   const ctx = canvas.getContext('2d');
+  ctx.scale(2, 2);
   for (const key of Object.keys(palettes)) {
     ctx.save();
     ctx.beginPath();
@@ -129,7 +200,7 @@ export function createHorizon(keep) {
   const mat = keep(new THREE.MeshBasicMaterial({
     map, fog: false, toneMapped: false, depthWrite: false,
   }));
-  const rows = { value: new THREE.Vector3() };
+  const rows = { value: new THREE.Vector4() };
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.horizonRows = rows;
     // Draw only the pixels that the opaque scene left uncovered.
@@ -138,12 +209,17 @@ export function createHorizon(keep) {
       `#include <project_vertex>
       gl_Position.z = gl_Position.w;`
     );
-    shader.fragmentShader = 'uniform vec3 horizonRows;\n' + shader.fragmentShader.replace(
+    shader.fragmentShader = 'uniform vec4 horizonRows;\n' + shader.fragmentShader.replace(
       '#include <map_fragment>',
       `vec2 st = vec2(vMapUv.x, (3.0 + 90.0 * clamp((vMapUv.y - 0.5) * 4.0 + 0.5, 0., 1.)) / 288.0);
        vec3 sky = texture2D(map, st + vec2(0., horizonRows.x)).rgb;
        if (horizonRows.z > 0.) {
          sky = mix(sky, texture2D(map, st + vec2(0., horizonRows.y)).rgb, horizonRows.z);
+       }
+       if (horizonRows.w > 0.) {
+         float height = clamp((vMapUv.y - 0.44) * 5., 0., 1.);
+         vec3 cloud = mix(vec3(0.115, 0.155, 0.22), vec3(0.022, 0.037, 0.068), height);
+         sky = mix(sky, cloud, horizonRows.w * smoothstep(0.432, 0.49, vMapUv.y));
        }
        diffuseColor.rgb *= sky;`
     );
@@ -155,7 +231,7 @@ export function createHorizon(keep) {
   mesh.renderOrder = 100;
   const row = (key) => key === 'day' ? 2 / 3 : key === 'sunset' ? 1 / 3 : 0;
   mesh.setSky = (a, b = a, t = 0) => {
-    rows.value.set(row(a), row(b), t);
+    rows.value.set(row(a), row(b), t, THREE.MathUtils.lerp(+(a === 'rain'), +(b === 'rain'), t));
     mat.color.setScalar(THREE.MathUtils.lerp(a === 'rain' ? 0.46 : 1, b === 'rain' ? 0.46 : 1, t));
   };
   return mesh;
@@ -167,7 +243,7 @@ export function paintTrees(ctx) {
   for (let i = 0; i < 8; i++) {
     const x = i * 128 + 64;
     const trunk = '#302b32';
-    const leaf = i % 2 ? '#315645' : '#244844';
+    const leaf = ['#355443', '#465c39', '#28483f', '#305748'][i % 4];
     const crown = (cx, cy, radius) => {
       ctx.fillStyle = random() < 0.38 ? '#193431' : leaf;
       ctx.beginPath();
@@ -211,19 +287,75 @@ export function paintTrees(ctx) {
   // Solid patch for banks at the feet of the trees.
   ctx.fillStyle = '#283931';
   ctx.fillRect(0, 0, 12, 12);
+  ctx.fillStyle = '#f3e9d6';
+  ctx.fillRect(0, 13, 12, 12);
+  // Vertical stone gradient in the same unused gutter of the first tree tile.
+  const stone = ctx.createLinearGradient(0, 26, 0, 58);
+  stone.addColorStop(0, '#3f5539');
+  stone.addColorStop(0.36, '#344133');
+  stone.addColorStop(0.56, '#766e5f');
+  stone.addColorStop(1, '#2d3b3d');
+  ctx.fillStyle = stone;
+  ctx.fillRect(0, 26, 12, 32);
 }
 
 export function treePanel(index, side, distance) {
   const tile = index % 8;
-  const height = 8 + (index * 7) % 6;
-  const geo = new THREE.PlaneGeometry(tile < 4 ? 15 : 19, height);
+  const height = 7 + (index * 7) % 8;
+  const width = (tile < 4 ? 14 : 17) + (index * 3) % 5;
+  const geo = new THREE.PlaneGeometry(width, height);
   const uv = geo.attributes.uv;
   for (let i = 0; i < uv.count; i++) {
     // The first 12 pixels of tile zero are reserved for the bank.
     const gutter = tile === 0 ? 15 : 3;
     uv.setXY(i, (tile * 128 + gutter + uv.getX(i) * (125 - gutter)) / 1024, (1 + uv.getY(i) * 93) / 768);
   }
-  return geo.rotateY(-side * 0.62).translate(side * distance, height / 2 - 0.75, 0);
+  return geo.rotateY(-side * (0.48 + (index % 5) * 0.067))
+    .translate(side * distance, height / 2 - 0.75, (index * 7) % 5 - 2);
+}
+
+// A hull and two sails in the existing scenery batch. The road segments
+// carry them past the camera while the distant shoreline stays on the horizon.
+export function sailboat(distance, scale) {
+  const geometry = new THREE.BufferGeometry();
+  const positions = [
+    -4, 1, 0, -3, 0, 0, 3, 0, 0, 4.5, 1, 0,
+    -3.4, 1.45, 0, 0, 1.45, 0, 0, 9.8, 0,
+    0.25, 1.45, 0, 3.6, 1.65, 0, 0.25, 8, 0,
+  ];
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setIndex([0, 1, 2, 0, 2, 3, 4, 5, 6, 7, 8, 9]);
+  geometry.computeVertexNormals();
+  const uv = new THREE.BufferAttribute(new Float32Array(20), 2);
+  for (let i = 0; i < 10; i++) uv.setXY(i, 6 / 1024, (i < 4 ? 90 : 77) / 768);
+  geometry.setAttribute('uv', uv);
+  return geometry.scale(scale, scale, scale).rotateY(1.05).translate(-distance, -2.4, 0);
+}
+
+// The nearer shore slips by faster than the sailboats and distant panorama.
+// A low rocky point with a stand of pines, using the existing atlas.
+export function headland(distance, index) {
+  const rock = new THREE.CylinderGeometry(6, 13, 3.2, 7, 1, false);
+  const { uv, position } = rock.attributes;
+  for (let i = 0; i < uv.count; i++) {
+    const top = position.getY(i) > 0;
+    const relief = Math.sin(position.getX(i) * 1.5 + position.getZ(i) + index);
+    if (top) position.setY(i, 1.65 + relief * 0.46);
+    uv.setXY(i, 6 / 1024, (top ? 65 + 2 * relief : 41) / 768);
+  }
+  rock.scale(1, 1, 1.5).translate(-distance, -1.45, 0);
+  const trees = treePanel(index, -1, distance).scale(1, 0.76, 1);
+  const shrubs = treePanel(index + 4, -1, distance - 3).scale(1, 0.36, 1);
+  return mergeGeometries([rock, trees, shrubs]);
+}
+
+// A different permutation for every 360 m pool cycle. Key by route cell,
+// not by pooled object, so replay seeks and multiplayer use the same layout.
+export function sceneryVariant(metres, count) {
+  const cell = Math.floor(routeDistance(metres) / 20);
+  const cycle = Math.floor(cell / count);
+  const stride = [1, 5, 7, 11, 13, 17][cycle % 6]; // coprime to 18
+  return (cell * stride + cycle * 7) % count;
 }
 
 export function bank(side) {

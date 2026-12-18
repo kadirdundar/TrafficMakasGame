@@ -152,21 +152,29 @@ export class DrawBatcher {
         this.exclude(p);
         continue;
       }
+      // Skip the tint, geometry and matrix work for hidden scenery and
+      // inactive LODs. Reconcile all three when a part becomes visible again.
+      let visible = true;
+      for (let o = mesh; o !== this.scene; o = o.parent) {
+        if (!o || !o.visible) {
+          visible = false;
+          break;
+        }
+      }
       if (batch.instanced) {
+        if (!visible) continue;
         if (mesh.geometry !== p.geometry) {
           this.exclude(p);
           continue;
         }
-        let visible = true;
-        for (let o = mesh; o !== this.scene; o = o.parent) {
-          if (!o || !o.visible) {
-            visible = false;
-            break;
-          }
-        }
-        if (visible) batch.mesh.setMatrixAt(batch.visibleCount++, mesh.matrixWorld);
+        batch.mesh.setMatrixAt(batch.visibleCount++, mesh.matrixWorld);
         continue;
       }
+      if (visible !== p.visible) {
+        p.visible = visible;
+        batch.mesh.setVisibleAt(p.id, visible);
+      }
+      if (!visible) continue;
       if (mesh.geometry !== p.geometry) {
         const id = batch.geometryIds.get(mesh.geometry);
         if (id === undefined) {
@@ -188,21 +196,8 @@ export class DrawBatcher {
           if (batch.finish && (m.metalness !== p.metalness || m.roughness !== p.roughness)) this.setFinish(p);
         }
       }
-      let visible = true;
-      for (let o = mesh; o !== this.scene; o = o.parent) {
-        if (!o || !o.visible) {
-          visible = false;
-          break;
-        }
-      }
-      if (visible !== p.visible) {
-        p.visible = visible;
-        batch.mesh.setVisibleAt(p.id, visible);
-      }
-      if (visible) {
-        batch.mesh.setMatrixAt(p.id, mesh.matrixWorld);
-        batch.visibleCount++;
-      }
+      batch.mesh.setMatrixAt(p.id, mesh.matrixWorld);
+      batch.visibleCount++;
     }
 
     for (const batch of this.batches) {
@@ -221,7 +216,7 @@ export class DrawBatcher {
   syncGeometries() {
     if (!this.enabled) return;
     for (const p of this.proxies.values()) {
-      if (!p.batch || p.batch.instanced || p.mesh.geometry === p.geometry) continue;
+      if (!p.visible || !p.batch || p.batch.instanced || p.mesh.geometry === p.geometry) continue;
       const id = p.batch.geometryIds.get(p.mesh.geometry);
       if (id === undefined) continue;
       p.geometry = p.mesh.geometry;

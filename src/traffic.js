@@ -106,7 +106,9 @@ export class TrafficManager {
 
   // Rear-view mirror pass: every car drawn from its light copy (see createTrafficVehicle)
   setMirrorDetail(on) {
-    for (const car of this.vehicles) car.visual.setMirrorDetail(on);
+    for (const car of this.vehicles) {
+      if (car.mesh.visible && car.mesh.position.z > -5 && car.mesh.position.z < 155) car.visual.setMirrorDetail(on);
+    }
   }
 
   setDensity(mode) {
@@ -307,7 +309,9 @@ export class TrafficManager {
     const targetRoll = THREE.MathUtils.clamp(sideAccel * m.roll, -m.maxRoll, m.maxRoll) * car.dir;
     car.rollVel += ((targetRoll - car.roll) * 90 - car.rollVel * 11) * dt;
     car.roll += car.rollVel * dt;
-    const targetPitch = THREE.MathUtils.clamp(car.forwardAccel * m.pitch, -m.maxPitch, m.maxPitch * 0.6);
+    // A short nose dip under braking, capped by the existing suspension travel.
+    const dive = car.forwardAccel < 0 && car.isBraking ? 1.12 : 1;
+    const targetPitch = THREE.MathUtils.clamp(car.forwardAccel * m.pitch * dive, -m.maxPitch, m.maxPitch * 0.6);
     car.pitchVel += ((targetPitch - car.pitch) * 80 - car.pitchVel * 12) * dt;
     car.pitch += car.pitchVel * dt;
 
@@ -727,6 +731,7 @@ export class TrafficManager {
   }
 
   update(dt, playerSpeedKmh, playerX, callbacks, world = null, mpContext = null) {
+    this.hasRearTraffic = false;
     if (this.roadMode === 'track') {
       for (let i = 0; i < this.vehicles.length; i++) {
         const car = this.vehicles[i];
@@ -1015,7 +1020,8 @@ export class TrafficManager {
       const curveYaw = world ? world.getCurveYawAtZ(car.z) : 0;
       car.mesh.position.set(car.x + curveX + car.knockX, curveY, car.z);
       car.mesh.rotation.y = laneChangeYaw + curveYaw + car.knockYaw + (car.dir < 0 ? Math.PI : 0);
-      car.visual.setDistance(Math.abs(car.z), this.quality);
+      if (car.z > -5 && car.z < 150) this.hasRearTraffic = true;
+      car.visual.setDistance(Math.abs(car.z), this.quality, playerSpeedKmh);
 
       // 4. COLLISION & MAKAS (NEAR-MISS) DETECTION around Z = 0
       const absZ = Math.abs(car.z);

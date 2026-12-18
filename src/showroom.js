@@ -477,11 +477,18 @@ export class A8Showroom {
       if (this.idleMotion) this.startWalk({ fromX: bayX(this.selected) - 1.4, fromBack: INTRO_BACK, duration: 2300 });
     }
     if (this.car) this.scheduleNeighbours();
-    this.lastFrame = performance.now();
+    this.lastMotion = this.lastFrame = performance.now();
     this.resize();
     const loop = () => {
       this.raf = requestAnimationFrame(loop);
-      if (this.frameCap.ready(performance.now())) this.frame();
+      const now = performance.now();
+      const moving = this.walk || Math.abs(this.standTarget - this.stand) > 0.005 || this.spinTween || this.pointers.size || this.hall.lift ||
+        Math.abs(this.spinVel) > 0.01 || Math.abs(this.head.yawTarget - this.head.yaw) > 0.001 ||
+        Math.abs(this.head.pitchTarget - this.head.pitch) > 0.001 || Math.abs(this.viewZoomTarget - this.viewZoom) > 0.001;
+      if (moving) this.lastMotion = now;
+      // Allow the lights, paint and camera to settle before throttling idle breathing.
+      const idle = now - this.lastMotion > 2200;
+      if (this.frameCap.ready(now) && (!idle || now - this.lastFrame >= 49)) this.frame();
     };
     loop();
   }

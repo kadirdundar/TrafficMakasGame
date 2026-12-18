@@ -1,3 +1,14 @@
+import { compareRun } from './perfComparison.js';
+import { Frustum, Matrix4, Sphere } from 'three';
+import { routeDistance, BRIDGE_START, TUNNEL_END } from './coastalRoute.js';
+
+export function probeZone(world) {
+  if (world.roadMode !== 'highway') return world.currentZone === 'highway' ? world.roadMode : world.currentZone;
+  if (world.currentZone !== 'highway') return world.currentZone;
+  const s = routeDistance(world.worldDistM);
+  return s < BRIDGE_START ? 'coast' : s < TUNNEL_END ? 'city' : 'forest';
+}
+
 // Performance probe for measuring the game on real phones (iPhone / TestFlight testers).
 // Armed by tapping the home screen logo 5 times (or ?perf in the URL). It then records 60 s of
 // driving — paused time does not count — and shows a one-line JSON summary to copy and paste
@@ -49,20 +60,37 @@ export class PerfProbe {
     this.warmMaxMs = 0;
     this.calls = { sum: 0, max: 0 };
     this.tris = { sum: 0, max: 0 };
+    this.zones = {};
+    this.mirror = { passes: 0, ms: 0, calls: 0, triangles: 0 };
+    this.visible = { sum: 0, max: 0 };
+    this.frustum = new Frustum();
+    this.projection = new Matrix4();
+    this.bounds = new Sphere();
     this.ratio = { start: null, min: Infinity, end: null, drops: 0, last: null };
     this.lastBadgeSec = -1;
     this.showBadge('⏱ Ölçüm hazır · bir sürüş başlat');
   }
 
+  // CPU submission time includes scene preparation and 2D readback, not GPU timing.
+  mirrorPass(ms) {
+    if (this.drivenSec <= WARMUP_SEC) return;
+    const m = this.mirror;
+    m.passes++;
+    m.ms += ms;
+    m.calls += this.renderer.info.render.calls;
+    m.triangles += this.renderer.info.render.triangles;
+  }
+
   // Called once per driven frame, after both render passes. frameSec: time since the previous
   // frame; workMs: JS time spent on this frame (physics + submitting draw calls; the GPU runs
   // after it, so a frame can be slow while workMs is small — that means the GPU is the limit).
-  frame(frameSec, workMs, pixelRatio) {
+  frame(frameSec, workMs, pixelRatio, world, camera, vehicles) {
     if (this.state !== 'armed' && this.state !== 'recording') return;
     if (frameSec > 1) return; // app was in the background
     if (this.state === 'armed') {
       this.state = 'recording';
       this.startedAt = new Date().toISOString();
+      this.settingsChanged = false;
     }
 
     this.drivenSec += frameSec;
@@ -72,6 +100,7 @@ export class PerfProbe {
       return;
     }
 
+    if (this.n === 0) this.initialSettings = JSON.stringify(this.describe?.());
     if (this.n < MAX_SAMPLES) {
       this.frameMs[this.n] = frameSec * 1000;
       this.workMs[this.n] = workMs;
@@ -82,6 +111,24 @@ export class PerfProbe {
     this.calls.max = Math.max(this.calls.max, info.calls);
     this.tris.sum += info.triangles;
     this.tris.max = Math.max(this.tris.max, info.triangles);
+
+    // Count vehicles intersecting the main camera frustum, including occluded cars.
+    this.frustum.setFromProjectionMatrix(this.projection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+    let count = 0;
+    for (const car of vehicles) {
+      if (!car.mesh.visible) continue;
+      this.bounds.center.copy(car.mesh.position);
+      this.bounds.center.y += car.spec.height / 2;
+      this.bounds.radius = car.spec.length * 0.6;
+      if (this.frustum.intersectsSphere(this.bounds)) count++;
+    }
+    this.visible.sum += count;
+    this.visible.max = Math.max(this.visible.max, count);
+    const zone = (this.zones[probeZone(world)] ??= { frames: 0, sec: 0, slow: 0, tris: 0 });
+    zone.frames++;
+    zone.sec += frameSec;
+    zone.tris += info.triangles;
+    if (frameSec > 0.0334) zone.slow++;
 
     const r = this.ratio;
     if (r.start === null) r.start = pixelRatio;
@@ -98,6 +145,7 @@ export class PerfProbe {
     const left = Math.max(0, Math.ceil(DURATION_SEC + WARMUP_SEC - this.drivenSec));
     if (left === this.lastBadgeSec) return;
     this.lastBadgeSec = left;
+    if (this.n && this.initialSettings !== JSON.stringify(this.describe?.())) this.settingsChanged = true;
     this.showBadge(`⏱ Ölçülüyor · ${left} sn`);
   }
 
@@ -105,9 +153,11 @@ export class PerfProbe {
     this.state = 'done';
     this.hideBadge();
     this.result = this.summarize();
+    const comparison = compareRun(this.result);
+    if (comparison.previousAt) this.result.previousAt = comparison.previousAt;
     console.info('[perf]', JSON.stringify(this.result));
     this.onDone?.();
-    this.showCard(this.result);
+    this.showCard(this.result, comparison);
   }
 
   summarize() {
@@ -132,7 +182,19 @@ export class PerfProbe {
     const ios = ua.match(/OS (\d+)_(\d+)/);
 
     return {
-      v: 1,
+      v: 2,
+      viewport: this.renderer.domElement.width + 'x' + this.renderer.domElement.height,
+      settingsChanged: this.settingsChanged,
+      inView: { avg: r1(this.visible.sum / (n || 1)), max: this.visible.max },
+      mirror: {
+        passes: this.mirror.passes,
+        cpuMs: r1(this.mirror.ms / (this.mirror.passes || 1)),
+        calls: Math.round(this.mirror.calls / (this.mirror.passes || 1)),
+        triangles: Math.round(this.mirror.triangles / (this.mirror.passes || 1)),
+      },
+      zones: Object.fromEntries(Object.entries(this.zones).map(([key, z]) => [key, {
+        sec: r1(z.sec), fps: r1(z.frames / z.sec), over33: z.slow, triangles: Math.round(z.tris / z.frames),
+      }])),
       at: this.startedAt,
       os: ios ? `iOS ${ios[1]}.${ios[2]}` : navigator.platform || '?',
       app: window.matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches ? 'pwa' : 'tarayici',
@@ -175,7 +237,7 @@ export class PerfProbe {
     this.badge = null;
   }
 
-  showCard(result) {
+  showCard(result, comparison) {
     this.closeCard();
     const json = JSON.stringify(result);
     const card = document.createElement('div');
@@ -184,6 +246,7 @@ export class PerfProbe {
     card.setAttribute('aria-label', 'Performans ölçümü sonucu');
 
     const rows = [
+      ['Kamera · trafik', result.camera + ' · ' + ({ performance: 'Performans', balanced: 'Dengeli', high: 'Yüksek' })[result.trafficQuality]],
       ['Ortalama FPS', result.fps.avg],
       ['En kötü %1 FPS', result.fps.low1],
       ['FPS (ilk / orta / son üçte bir)', result.fps.thirds.join(' / ')],
@@ -193,18 +256,18 @@ export class PerfProbe {
       ['Çözünürlük (başta → en düşük)', `${result.pixelRatio.start}x → ${result.pixelRatio.min}x (${result.pixelRatio.drops} düşüş)`],
       ['Çizim çağrısı ort / maks', `${result.draws.avg} / ${result.draws.max}`],
       ['Üçgen ort', result.tris.avg.toLocaleString('tr-TR')],
+      ['Kadrajda araç ort / maks', result.inView.avg + ' / ' + result.inView.max],
+      ['Ayna CPU (ms) / çizim', result.mirror.passes ? result.mirror.cpuMs + ' / ' + result.mirror.calls : 'Kapalı'],
+      ...Object.entries(result.zones).map(([key, zone]) => [
+        ({ coast: 'Sahil', bridge: 'Köprü', city: 'Şehir', tunnel: 'Tünel', forest: 'Orman', track: 'Pist', twoway: 'Gidiş-geliş' })[key] || key,
+        zone.fps + ' FPS · ' + zone.sec + ' sn',
+      ]),
     ];
 
     const title = document.createElement('h2');
     title.textContent = 'Performans ölçümü';
-    const list = document.createElement('dl');
-    for (const [k, v] of rows) {
-      const dt = document.createElement('dt');
-      dt.textContent = k;
-      const dd = document.createElement('dd');
-      dd.textContent = String(v);
-      list.append(dt, dd);
-    }
+    const summary = document.createElement('p');
+    summary.textContent = comparison.message;
     const text = document.createElement('textarea');
     text.readOnly = true;
     text.value = json;
@@ -225,7 +288,9 @@ export class PerfProbe {
     const close = button('Kapat', () => this.closeCard());
     actions.append(copy, again, close);
 
-    card.append(title, list, text, actions);
+    card.append(title, summary);
+    if (comparison.rows) card.append(metricList(comparison.rows));
+    card.append(metricList(rows), text, actions);
     document.body.appendChild(card);
     this.card = card;
   }
@@ -234,6 +299,18 @@ export class PerfProbe {
     this.card?.remove();
     this.card = null;
   }
+}
+
+function metricList(rows) {
+  const list = document.createElement('dl');
+  for (const [key, value] of rows) {
+    const dt = document.createElement('dt');
+    const dd = document.createElement('dd');
+    dt.textContent = key;
+    dd.textContent = String(value);
+    list.append(dt, dd);
+  }
+  return list;
 }
 
 function button(label, onClick) {

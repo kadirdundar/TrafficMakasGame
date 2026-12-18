@@ -166,6 +166,27 @@ function plateVariant(baseGeo, slot) {
 const RIM_COLOR_HEXES = [0xc9d0d9, 0x3a3f47, 0x9a8258];
 const CARGO_COLOR_HEXES = [0xf1f4f7, 0xc3c9d1, 0x334155];
 
+// Keep the existing atlas and batch. Fade on the four corners of each plate
+// independently of the body LOD, leaving room for the overhang of the truck.
+const PLATE_RANGE = 50;
+function trafficPlateMaterial(map) {
+  const material = new THREE.MeshBasicMaterial({ map, transparent: true, depthWrite: false });
+  material.onBeforeCompile = (shader) => {
+    const varying = 'varying float plateOpacity;\n';
+    shader.vertexShader = varying + shader.vertexShader.replace(
+      '#include <project_vertex>',
+      `#include <project_vertex>
+       plateOpacity = 1.0 - smoothstep(24.0, 46.0, length(mvPosition.xyz));`
+    );
+    shader.fragmentShader = varying + shader.fragmentShader.replace(
+      '#include <map_fragment>',
+      `#include <map_fragment>
+       diffuseColor.a *= plateOpacity;`
+    );
+  };
+  return material;
+}
+
 function shared() {
   if (SHARED) return SHARED;
   const led = (hex) => new THREE.MeshBasicMaterial({ color: hex, toneMapped: false });
@@ -182,6 +203,7 @@ function shared() {
       toneMapped: false,
     });
 
+  const plateAtlas = makePlateAtlas(PLATE_TEXTS);
   SHARED = {
     // Dark tinted glass; also used for piano-black grilles, light housings & black roofs
     glass: followSceneEnvironment(new THREE.MeshStandardMaterial({
@@ -204,7 +226,8 @@ function shared() {
     glowRear: glow(0xff2032, 0.7),
     glowBrake: glow(0xff3043, 1.0),
     glowAmber: glow(0xffa020, 1.0),
-    plate: new THREE.MeshBasicMaterial({ map: makePlateAtlas(PLATE_TEXTS) }),
+    plate: new THREE.MeshBasicMaterial({ map: plateAtlas }),
+    trafficPlate: trafficPlateMaterial(plateAtlas),
     // Head + tail lamps and front + rear glows of traffic cars, coloured per vertex (see painted)
     lamps: new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false }),
     glows: new THREE.MeshBasicMaterial({
@@ -603,7 +626,8 @@ function roadPool(w, len, zCentre) {
 
 function addRoadPools(P, frontZ, rearZ, width) {
   P.poolF.push(roadPool(width * 2.3, 17, frontZ - 6.5));
-  P.poolR.push(roadPool(width * 1.5, 4.4, rearZ + 1.3));
+  // Two short pools line up with the tail lamps. They share the existing glow draw.
+  for (const side of [-1, 1]) P.poolR.push(roadPool(width * 0.86, 3.9, rearZ + 1.1).translate(side * width * 0.31, 0, 0));
 }
 
 // Distant bodies reuse the same profiles and axle positions, with fewer curve
@@ -1225,6 +1249,11 @@ function distantBody(spec, style, blackRoof, detail) {
     const cargo = merge(parts.cargo);
     body.cargoVariants = CARGO_COLOR_HEXES.map((hex) => colorizeGeometry(cargo, hex));
   }
+  // One lit silhouette without environment reflections for distant traffic.
+  // Dark glass and tyres multiply the instance's paint colour.
+  body.shell = mergeGeometries([
+    colorizeGeometry(body.body, 0xffffff), colorizeGeometry(body.glass, 0x404654), body.trim,
+  ]);
   distantBodies.set(key, body);
   return body;
 }
@@ -1236,11 +1265,16 @@ const DISTANCES = {
 };
 
 // A small return margin prevents repeated swaps when following another car.
-export function trafficDetail(distance, previous, quality = 'balanced') {
+export function trafficDetail(distance, previous, quality = 'balanced', speedKmh = 140) {
   const limits = DISTANCES[quality];
+  // Interpolate around the speed bands; keep the other presets predictable.
+  let near = limits[0];
+  if (quality === 'balanced') {
+    near = speedKmh < 180 ? Math.min(30, 30 - (speedKmh - 100) / 8) : Math.max(15, 20 - (speedKmh - 180) / 14);
+  }
   let level = previous;
-  while (level < 3 && distance >= limits[level]) level++;
-  while (level > 0 && distance < limits[level - 1] - 3) level--;
+  while (level < 3 && distance >= (level === 0 ? near : limits[level])) level++;
+  while (level > 0 && distance < (level === 1 ? near : limits[level - 1]) - 3) level--;
   return level;
 }
 
@@ -1280,7 +1314,7 @@ export function createTrafficVehicle(spec, index, variant, paintHex, model = nul
     : geo.rimVariants[S.truck ? 0 : (index * 7 + variant) % geo.rimVariants.length];
   const rimMesh = add(rimGeo, m.modelMetal);
   const cargoMesh = geo.cargoVariants && add(geo.cargoVariants[index % geo.cargoVariants.length], m.cargo);
-  const plateMesh = add(plateVariant(geo.plate, index % PLATE_TEXTS.length), m.plate);
+  const plateMesh = add(plateVariant(geo.plate, index % PLATE_TEXTS.length), m.trafficPlate);
   const lamps = add(geo.lamps[0][0], m.lamps);
   const leftBlinker = add(geo.blinkL, m.amber);
   const rightBlinker = add(geo.blinkR, m.amber);
@@ -1300,6 +1334,12 @@ export function createTrafficVehicle(spec, index, variant, paintHex, model = nul
   const low = distantBody(spec, silhouette, roof, 2);
   const tiny = distantBody(spec, silhouette, roof, 3);
   const medium = geo.far || low;
+  const farPaint = new THREE.MeshLambertMaterial({ vertexColors: true });
+  farPaint.color = bodyMat.color;
+  const shell = add(low.shell, farPaint);
+  shell.userData.batchTint = true;
+  shell.userData.batchGeometries = [low.shell, tiny.shell];
+  shell.visible = false;
   // Keep the material and attribute layout stable so all levels share the same batches.
   const parts = [];
   const register = (mesh, mid, far, last) => {
@@ -1361,10 +1401,14 @@ export function createTrafficVehicle(spec, index, variant, paintHex, model = nul
       if (glows) glows.visible = isNight && detail < 2;
       showLights();
     },
-    setDistance(distM, quality = 'balanced') {
-      detail = trafficDetail(distM, detail, quality);
+    setDistance(distM, quality = 'balanced', speedKmh) {
+      detail = trafficDetail(distM, detail, quality, speedKmh);
       drawLevel(detail);
-      if (plateMesh) plateMesh.visible = detail === 0;
+      const simplified = quality !== 'high' && detail >= 2;
+      shell.visible = simplified;
+      shell.geometry = detail === 3 ? tiny.shell : low.shell;
+      bodyMesh.visible = glassMesh.visible = trimMesh.visible = !simplified;
+      if (plateMesh) plateMesh.visible = distM < PLATE_RANGE;
       if (rimMesh) rimMesh.visible = detail < 2 && distM < (quality === 'high' ? 140 : 50);
       if (glows) glows.visible = night && detail < 2;
     },

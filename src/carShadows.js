@@ -9,7 +9,7 @@ const LIFT_M = 0.03; // above the asphalt
 const CONTACT_OPACITY = 0.8;
 
 // Soft-edged rounded rectangle: opaque in the middle, fading out towards the edge
-function patchTexture() {
+function patchTexture(contact = false) {
   const w = 64;
   const h = 128;
   const canvas = document.createElement('canvas');
@@ -27,7 +27,13 @@ function patchTexture() {
       const qy = Math.max(py - (2 - radius), 0);
       const inside = radius - Math.hypot(qx, qy); // 0 at the edge, grows inwards
       const t = Math.min(1, Math.max(0, inside / 0.45));
-      img.data[(y * w + x) * 4 + 3] = Math.round(255 * t * t * (3 - 2 * t));
+      let alpha = t * t * (3 - 2 * t);
+      if (contact) {
+        // Concentrate the darkest part under the tyres, soften the bumper ends.
+        const tyre = Math.exp(-(((px - 0.62) / 0.2) ** 2 + ((py - 1.09) / 0.32) ** 2));
+        alpha = Math.min(1, alpha * (0.96 - py * 0.13) + tyre * 0.48);
+      }
+      img.data[(y * w + x) * 4 + 3] = Math.round(255 * alpha);
     }
   }
   ctx.putImageData(img, 0, 0);
@@ -73,9 +79,8 @@ export class CarShadows {
     this.sun = null;
 
     const geometry = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
-    const map = patchTexture();
-    const make = (opacity) => {
-      const mesh = new THREE.InstancedMesh(geometry, patchMaterial(map, opacity), capacity);
+    const make = (opacity, contact = false) => {
+      const mesh = new THREE.InstancedMesh(geometry, patchMaterial(patchTexture(contact), opacity), capacity);
       mesh.count = 0;
       mesh.frustumCulled = false; // the instances are spread along the whole road
       mesh.renderOrder = 1; // under the cars' light pools and glows (2)
@@ -83,7 +88,7 @@ export class CarShadows {
       scene.add(mesh);
       return mesh;
     };
-    this.contact = make(CONTACT_OPACITY);
+    this.contact = make(CONTACT_OPACITY, true);
     this.cast = make(0.3);
     this.cast.visible = false;
 

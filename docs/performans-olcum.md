@@ -14,6 +14,26 @@ sonuç bu tabloya eklenir; böylece bir değişikliğin işe yarayıp yaramadı�
    **Kopyala**'ya bas ve satırı aşağıdaki "Ham sonuçlar" bölümüne cihaz modeliyle birlikte yapıştır.
 5. Isınmayı görmek için aynı ölçümü arka arkaya 3 kez al (Tekrar ölç).
 
+## Aynı koşullarda karşılaştırma
+
+Sonuç kartı tarayıcıda son 12 ölçümün özetini tutar. Aynı cihaz ve ekran bilgileri,
+çizim çözünürlüğü, sürüş ayarları ve ayna kullanımıyla eşleşen en son benzer ölçümü
+otomatik seçer. Bölgeler arasında 10 saniyeden fazla süre kaymışsa veya kadrajdaki
+ortalama araç sayısı 2'den fazla değişmişse o ölçümü atlar. Ölçüm sırasında saniyede
+bir kontrol edilen ayarlar değişirse sonuç gösterilir ama geçmişe eklenmez.
+
+Kartta önceki değer → yeni değer ve parantez içinde fark gösterilir. FPS artışı ve
+kare süresinin düşmesi olumlu yöndedir. Çizim ve üçgen sayıları sahne yükünü gösterir.
+Kopyalanan rapordaki `previousAt` karşılaştırılan ölçümün başlangıç zamanıdır.
+
+Önce ve sonra aynı telefon, kamera, güç modu, trafik kalitesi ve hava durumunu kullan. Aynı güzergâhta benzer hızla sür. Farklı bölgelerde geçirilen süreler çok farklıysa bölge sonuçlarını ayrı değerlendir.
+
+İkinci sürüm raporunda `trafficQuality`, `camera`, `cockpit` ve `power` ölçüm sonundaki tercihleri gösterir. Test sırasında ayarları sabit tut.
+
+- `inView` ana kameranın görüş alanına giren trafik araçlarının yaklaşık sayısıdır. Öndeki aracın kapattığı araçlar da sayılabilir.
+- `mirror.passes` ayna çizim sayısıdır. `cpuMs`, `calls` ve `triangles` ayna çizimi başına ortalamalardır. CPU süresine sahne hazırlığı ve 2D kokpitte görüntü aktarımı dahildir. GPU süresi ayrıca ölçülmez.
+- `zones` yalnızca geçilen bölgeleri içerir. Her bölge için süre, ortalama FPS, 33,4 ms üzerindeki kare sayısı ve kare başına ortalama üçgen sayısı kaydedilir.
+
 ## Alanlar
 
 | Alan | Anlamı |

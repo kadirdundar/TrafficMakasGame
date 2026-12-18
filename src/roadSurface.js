@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { channelPair } from './packedTexture.js';
 
 // Reproducible surfaces without consuming the traffic simulation's random sequence.
 function noiseSource(seed) {
@@ -21,16 +22,17 @@ function surface(width, height, repeatX, repeatY) {
 
 // An 80 m greyscale mask shared by roughness and colour. Darker areas
 // represent newer binder and sealed cracks. Keep the ends identical.
-export function pavementMask(length) {
+export function pavementMask(length, mode = 'highway') {
   // Keep the 80 m repeat but store only the broad variations at half resolution.
-  const map = surface(256, 1024, 1, length / 80);
-  map.anisotropy = 1;
-  const ctx = map.image.getContext('2d');
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 1024;
+  const ctx = canvas.getContext('2d');
   ctx.scale(0.5, 0.5);
   const random = noiseSource(431);
   const tone = ctx.createLinearGradient(0, 0, 0, 2048);
   for (const [y, value] of [[0, 220], [432, 232], [440, 207], [900, 216], [1470, 228], [1480, 216], [2048, 220]]) {
-    tone.addColorStop(y / 2048, 'rgb(' + value + ',' + value + ',' + value + ')');
+    tone.addColorStop(y / 2048, 'rgb(' + value + ',' + value + ',0)');
   }
   ctx.fillStyle = tone;
   ctx.fillRect(0, 0, 512, 2048);
@@ -65,6 +67,38 @@ export function pavementMask(length) {
     ctx.lineWidth = i % 4 ? 0.8 : 1.8;
     ctx.stroke();
   }
+  // The unused blue channel holds rainwater. Keep the green binder mask
+  // intact, and avoid a second texture lookup on every asphalt pixel.
+  ctx.globalCompositeOperation = 'lighter';
+  const twoWay = mode === 'twoway';
+  const lanes = twoWay ? [-1.8, 1.8] : [-5.4, -1.8, 1.8, 5.4];
+  const px = 256 / (twoWay ? 5.4 : mode === 'track' ? 10 : 9.2);
+  for (const lane of lanes) {
+    for (const side of [-1, 1]) {
+      const x = 256 + (lane + side * 0.78) * px;
+      const band = ctx.createLinearGradient(x - px * 0.55, 0, x + px * 0.55, 0);
+      band.addColorStop(0, '#000000');
+      band.addColorStop(0.5, '#000069');
+      band.addColorStop(1, '#000000');
+      ctx.fillStyle = band;
+      ctx.fillRect(x - px, 0, 2 * px, 2048);
+    }
+  }
+  for (let i = 0; i < 64; i++) {
+    const x = i % 3 ? 45 + random() * 422 : (i % 2 ? 44 : 468) + (random() - 0.5) * 24;
+    ctx.save();
+    ctx.translate(x, 145 + random() * 1758);
+    ctx.scale(8 + random() * 30, 35 + random() * 105);
+    const pool = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
+    pool.addColorStop(0, '#0000bb');
+    pool.addColorStop(1, '#000000');
+    ctx.fillStyle = pool;
+    ctx.fillRect(-1, -1, 2, 2);
+    ctx.restore();
+  }
+  const map = channelPair(ctx, 2, 1); // R: rainwater, G: standard roughness
+  map.wrapS = map.wrapT = THREE.RepeatWrapping;
+  map.repeat.set(1, length / 80);
   return map;
 }
 
@@ -77,8 +111,12 @@ export function shadePavement(shader) {
     float binder = texelRoughness.g / 0.863;
     float grain = clamp((diffuseColor.g - 0.033) * 4.0, -0.08, 0.08);
     roughnessFactor = clamp(roughness * (mix(1.0, binder, 0.24) + grain), 0.1, 1.0);
-    diffuseColor.rgb *= binder;
-    totalEmissiveRadiance *= diffuseColor.rgb;`
+    float rain = clamp((0.36 - roughness) * 5.56, 0.0, 1.0);
+    float water = texelRoughness.r * rain;
+    roughnessFactor = clamp(roughnessFactor + 0.085 * rain - 0.19 * water, 0.09, 1.0);
+    diffuseColor.rgb *= binder * (1.0 - 0.24 * water);
+    totalEmissiveRadiance *= diffuseColor.rgb;
+    totalEmissiveRadiance += vec3(0.027, 0.036, 0.05) * water;`
   );
 }
 
@@ -93,7 +131,7 @@ export function drawAsphalt(ctx) {
     image.data[i + 2] = v + 16;
     image.data[i + 3] = 255;
   }
-  for (let y = 0; y < 1024; y += 256) {
+  for (let y = 0; y < ctx.canvas.height; y += 256) {
     for (let x = 0; x < 1024; x += 256) ctx.putImageData(image, x, y);
   }
 }
@@ -108,7 +146,7 @@ export function drawWheelPaths(ctx, halfWidth, laneCenters) {
       gradient.addColorStop(0.5, 'rgba(8,10,14,0.22)');
       gradient.addColorStop(1, 'transparent');
       ctx.fillStyle = gradient;
-      ctx.fillRect(x - px, 0, px * 2, 1024);
+      ctx.fillRect(x - px, 0, px * 2, ctx.canvas.height);
     }
   }
 }
@@ -148,11 +186,42 @@ export function barrierConcrete(length) {
     }
   }
   ctx.putImageData(img, 0, 0);
+  // Bake relief into the existing ten-metre tile. Keep the cap (v=0.96)
+  // free of tie holes and hardware, since it samples one row across its width.
+  const relief = ctx.createLinearGradient(0, 0, 0, 128);
+  relief.addColorStop(0, 'rgba(225,226,220,.35)');
+  relief.addColorStop(0.07, 'rgba(202,208,211,.12)');
+  relief.addColorStop(0.09, 'rgba(19,23,28,.19)');
+  relief.addColorStop(0.22, 'rgba(19,23,28,0)');
+  relief.addColorStop(0.61, 'rgba(19,23,28,.08)');
+  relief.addColorStop(0.64, 'rgba(218,217,204,.19)');
+  relief.addColorStop(0.88, 'rgba(160,154,142,.07)');
+  relief.addColorStop(1, 'rgba(23,19,15,.42)');
+  ctx.fillStyle = relief;
+  ctx.fillRect(0, 0, 1024, 128);
   for (let x = 0; x < 1024; x += 512) {
+    // Recessed expansion joint and rain streaks along its edges.
+    ctx.fillStyle = 'rgba(23,21,19,.18)';
+    ctx.fillRect(x, 0, 10, 128);
     ctx.fillStyle = '#242831';
-    ctx.fillRect(x, 0, 3, 128);
+    ctx.fillRect(x + 2, 0, 3, 128);
     ctx.fillStyle = '#87898e';
-    ctx.fillRect(x + 3, 0, 1, 128);
+    ctx.fillRect(x + 5, 0, 1, 128);
+    for (const dx of [51, 461]) {
+      for (const y of [26, 70]) {
+        for (const [dy, color] of [[1.5, '#848589'], [0, '#303338']]) {
+          ctx.fillStyle = color;
+          ctx.beginPath();
+          ctx.arc(x + dx, y + dy, 3, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+    }
+    // Light abrasion on the sloped foot and dirt near the road.
+    for (let i = 0; i < 54; i++) {
+      ctx.fillStyle = i % 4 ? 'rgba(32,29,24,.13)' : 'rgba(210,205,194,.12)';
+      ctx.fillRect(x + 8 + random() * 390, 85 + random() * 42, 8 + random() * 98, 1 + random() * 2);
+    }
   }
   ctx.fillStyle = 'rgba(22,19,17,0.12)';
   for (let i = 0; i < 100; i++) ctx.fillRect(random() * 1024, 0, random() * 5, random() * 74);

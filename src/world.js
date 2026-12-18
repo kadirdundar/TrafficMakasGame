@@ -1,6 +1,6 @@
 import {
   ROUTE_LENGTH, BRIDGE_START, BRIDGE_END, TOWER_INSET, TUNNEL_START, TUNNEL_END,
-  routeDistance, coastalProfileDistance, createHorizon, createSuspensionBridge, paintTrees, treePanel, bank,
+  routeDistance, coastalProfileDistance, createHorizon, createSuspensionBridge, paintTrees, treePanel, bank, sailboat, headland, sceneryVariant,
 } from './coastalRoute.js';
 import { barrierConcrete, drawAsphalt, drawWheelPaths, paintStripe, pavementMask, shadePavement } from './roadSurface.js';
 import * as THREE from 'three';
@@ -1498,7 +1498,7 @@ export class HighwayWorld {
     }
 
     drawAsphalt(ctx);
-    const centers = mode === 'twoway' ? [-1.84, 1.84] : [-5.99, -1.98, 1.98, 5.99];
+    const centers = mode === 'twoway' ? [-1.8, 1.8] : LANE_CENTERS;
     drawWheelPaths(ctx, ROAD_HALF_WIDTHS[mode] + 0.8, centers);
 
     if (mode === 'twoway') {
@@ -1516,13 +1516,16 @@ export class HighwayWorld {
   createRoadCanvasTexture() {
     const canvas = document.createElement('canvas');
     canvas.width = 1024;
-    canvas.height = 1024;
+    // The asphalt grain repeats every 256 rows. Only the circuit needs
+    // the full 20 m tile for its kerbs and painted markings.
+    this.asphaltRepeats = this.roadMode === 'track' ? 1 : 4;
+    canvas.height = 1024 / this.asphaltRepeats;
     this.drawRoadMarkings(canvas.getContext('2d'), this.roadMode);
 
     const texture = new THREE.CanvasTexture(canvas);
     texture.wrapS = THREE.RepeatWrapping;
     texture.wrapT = THREE.RepeatWrapping;
-    texture.repeat.set(1, 22);
+    texture.repeat.set(1, 22 * this.asphaltRepeats);
     texture.anisotropy = 16; // the most phones offer: the asphalt stays sharper far ahead
     texture.colorSpace = THREE.SRGBColorSpace;
     return texture;
@@ -1737,9 +1740,13 @@ export class HighwayWorld {
     if (!ROAD_MODES.includes(mode) || mode === this.roadMode) return;
     this.roadMode = mode;
     this.roadHalfWidth = ROAD_HALF_WIDTHS[mode];
+    this.roadMat.roughnessMap.dispose();
+    this.roadMat.roughnessMap = pavementMask(this.roadCurvable.geo.parameters.height, mode);
 
-    this.drawRoadMarkings(this.roadTexture.image.getContext('2d'), mode);
-    this.roadTexture.needsUpdate = true;
+    // WebGL texture storage cannot be resized in place.
+    this.roadTexture.dispose();
+    this.roadTexture = this.createRoadCanvasTexture();
+    this.roadMat.map = this.roadTexture;
     this.setLaneMarkings(mode);
 
     const widthScale = (this.roadHalfWidth + 0.8) / (ROAD_HALF_WIDTH + 0.8);
@@ -1806,6 +1813,7 @@ export class HighwayWorld {
 
     // Create 18 repeating roadside segments spanning Z from +40 to -320 (spacing = 20m)
     const numSegments = 18;
+    const landscapes = [];
     const spacing = 20;
 
     const signTexts = [
@@ -2331,14 +2339,20 @@ export class HighwayWorld {
       const buildings = new THREE.Mesh(mergeAndDispose(buildingParts), buildingMat);
       if (includeCity) {
         // Swap the same batched slot at the segment boundary, including replay seeks.
-        const coast = mergeAndDispose([bank(1), treePanel(i, 1, 18 + i % 7)]);
+        const coastParts = [bank(1), treePanel(i, 1, 18 + i % 7)];
+        if (i === 5 || i === 16) coastParts.push(headland(38 + i, i % 4));
+        if (i === 3) coastParts.push(sailboat(68, 0.84));
+        if (i === 14) coastParts.push(sailboat(112, 1.1));
+        const coast = mergeAndDispose(coastParts);
         const forest = mergeAndDispose([
           bank(-1), bank(1), treePanel(i, 1, 18 + i % 5), treePanel(i + 3, -1, 19 + i % 4),
           treePanel(i + 5, 1, 29), treePanel(i + 6, -1, 31),
         ]);
         const city = buildings.geometry;
+        // All 18 meshes share the same batch. Register each variant only once.
         buildings.userData.batchGeometries = [city, coast, forest];
-        segGroup.landscape = { mesh: buildings, city, coast, forest };
+        landscapes.push({ city, coast, forest });
+        segGroup.landscape = { mesh: buildings, variants: landscapes, cell: -1 };
         buildings.geometry = coast;
       }
       buildings.layers.set(MIRROR_SKIP_LAYER);
@@ -2751,7 +2765,7 @@ export class HighwayWorld {
     // coordinates, together at the longest tile boundary (80 metres).
     this.scrollOffset += speedMs * dt / 20;
     const offset = this.scrollOffset % 4;
-    this.roadTexture.offset.y = offset;
+    this.roadTexture.offset.y = (offset * this.asphaltRepeats) % 1;
     this.roadMat.roughnessMap.offset.y = offset / 4;
     this.barrierMap.offset.x = offset * 2;
     this.dashTexture.offset.y = this.solidTexture.offset.y = offset;
@@ -2838,7 +2852,12 @@ export class HighwayWorld {
         const land = seg.landscape;
         // Leave a clear sightline down the approach to the first tower.
         if (seg.gantry) seg.gantry.visible = (s > 40 && s < 2000) || s >= BRIDGE_END;
-        land.mesh.geometry = s < BRIDGE_START ? land.coast : s < TUNNEL_END ? land.city : land.forest;
+        const cell = Math.floor(s / 20);
+        if (cell !== land.cell) {
+          land.cell = cell;
+          const variant = land.variants[sceneryVariant(s, land.variants.length)];
+          land.mesh.geometry = s < BRIDGE_START ? variant.coast : s < TUNNEL_END ? variant.city : variant.forest;
+        }
       }
       const zone = getZoneAt(trackS, this.roadMode);
 

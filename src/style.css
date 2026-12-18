@@ -5524,6 +5524,8 @@
   }
 
   .perf-probe-card {
+    touch-action: pan-y;
+    overscroll-behavior: contain;
     position: fixed;
     inset-block-start: 50%;
     inset-inline-start: 50%;
@@ -5545,6 +5547,15 @@
     margin: 0 0 8px;
     font-size: 1rem;
     color: var(--accent-amber);
+  }
+
+  .perf-probe-card p {
+    margin: 0 0 8px;
+  }
+
+  .perf-probe-card dl + dl {
+    padding-top: 10px;
+    border-top: 1px solid rgba(255, 255, 255, 0.15);
   }
 
   .perf-probe-card dl {

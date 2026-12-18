@@ -414,6 +414,10 @@ class OtobanMakasGame {
         road: this.traffic.roadMode,
         weather: this.world.weatherKey,
         density: this.traffic.densityMode,
+        trafficQuality: this.traffic.quality,
+        camera: CAMERA_PRESETS[this.cameraPresetIndex].name,
+        cockpit: this.cockpit.is3D ? '3D' : '2D',
+        power: this.powerMode,
         steer: this.steerMode,
         online: this.multiplayer.connected,
       }),
@@ -533,6 +537,7 @@ class OtobanMakasGame {
     try {
       localStorage.setItem(POWER_MODE_KEY, mode);
     } catch (_) {}
+    this.cockpit.mirrorSaver = mode === 'saver';
     this.frameCap.set(fps);
     this.maxPixelRatio = drawPixelRatio(mode);
     if (changed || this.pixelRatio !== this.maxPixelRatio) {
@@ -948,12 +953,17 @@ class OtobanMakasGame {
     }
 
     // 1. Render real-time Rear-View & Wing Mirror texture (the traffic in it from its light copies)
-    this.cockpit.renderRearMirror(this.scene, this.mirrorDetail);
+    const busy = this.multiplayer.connected || this.traffic.hasRearTraffic;
+    const measuring = !this.paused && this.perfProbe.state === 'recording';
+    const mirrorStart = measuring ? performance.now() : 0;
+    const mirrorDrawn = this.cockpit.renderRearMirror(this.scene, this.mirrorDetail, busy);
+    if (measuring && mirrorDrawn) this.perfProbe.mirrorPass(performance.now() - mirrorStart);
 
     // 2. Render main First-Person Cockpit Camera
     this.renderer.render(this.scene, this.camera);
 
-    if (!this.paused) this.perfProbe.frame(frameSec, performance.now() - now, this.pixelRatio);
+    if (!this.paused) this.perfProbe.frame(frameSec, performance.now() - now, this.pixelRatio,
+      this.world, this.camera, this.traffic.vehicles);
   }
 
   // Thin delegation wrappers keeping window.__game and inter-module callers compatible

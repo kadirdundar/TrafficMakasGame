@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { channelPair } from './packedTexture.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { followSceneEnvironment } from './sceneEnvironment.js';
 
@@ -49,6 +50,20 @@ function canvasTexture(width, height, draw, srgb = true) {
   const tex = new THREE.CanvasTexture(canvas);
   if (srgb) tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
+}
+
+// Signs, contact shadows and ring marks are black or white with varying
+// coverage. Keep both values so mipmapped edges retain their original look.
+function maskMaterial(texture, options = {}) {
+  const map = channelPair(texture.image.getContext('2d'), 0, 3);
+  const material = new THREE.MeshBasicMaterial({ map, transparent: true, depthWrite: false, ...options });
+  material.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <map_fragment>',
+      'vec2 mask = texture2D(map, vMapUv).rg; diffuseColor *= vec4(mask.rrr, mask.g);'
+    );
+  };
+  return material;
 }
 
 function seededRandom(seed) {
@@ -215,9 +230,9 @@ function coverGeometry() {
 // LED line along the floor, blurred into a PMREM cube once (again when the accent changes)
 class GarageReflections {
   constructor(renderer) {
-    this.pmrem = new THREE.PMREMGenerator(renderer);
+    this.renderer = renderer;
     this.scene = new THREE.Scene();
-    this.texture = null;
+    this.target = null;
     const room = new THREE.Mesh(
       new THREE.BoxGeometry(40, 10, 40),
       new THREE.MeshBasicMaterial({ color: 0x1a1d23, side: THREE.BackSide })
@@ -252,10 +267,17 @@ class GarageReflections {
 
   update(accent) {
     this.accentMat.color.copy(accent).multiplyScalar(0.16);
-    const previous = this.texture;
-    this.texture = this.pmrem.fromScene(this.scene, 0.04).texture;
+    // The render target owns both the reflection texture and depth buffer.
+    // Free the generator's temporary half-float target after each bake.
+    const generator = new THREE.PMREMGenerator(this.renderer);
+    const previous = this.target;
+    try {
+      this.target = generator.fromScene(this.scene, 0.04);
+    } finally {
+      generator.dispose();
+    }
     previous?.dispose();
-    return this.texture;
+    return this.target.texture;
   }
 }
 
@@ -420,11 +442,7 @@ export class GarageHall {
     // Soft contact shadow under every car or cover
     this.shadows = instanced(
       new THREE.PlaneGeometry(2.78, 5.5).rotateX(-Math.PI / 2),
-      new THREE.MeshBasicMaterial({
-        map: contactShadow(),
-        transparent: true,
-        depthWrite: false,
-      })
+      maskMaterial(contactShadow())
     );
     this.shadows.renderOrder = 1;
 
@@ -459,7 +477,7 @@ export class GarageHall {
     });
     this.rings = instanced(
       new THREE.PlaneGeometry(TURNTABLE_R * 2.44, TURNTABLE_R * 2.44).rotateX(-Math.PI / 2),
-      new THREE.MeshBasicMaterial({ map: ringTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })
+      maskMaterial(ringTex, { blending: THREE.AdditiveBlending })
     );
     this.rings.renderOrder = 2;
 
@@ -497,9 +515,7 @@ export class GarageHall {
     this.signColors = new THREE.BufferAttribute(new Float32Array(n * 4 * 4), 4);
     for (let k = 0; k < n * 4; k++) this.signColors.setXYZW(k, 0.75, 0.75, 0.75, 0.08);
     signGeometry.setAttribute('color', this.signColors);
-    this.addStatic(new THREE.Mesh(signGeometry, new THREE.MeshBasicMaterial({
-      map: signAtlas(labels), transparent: true, depthWrite: false, vertexColors: true,
-    })));
+    this.addStatic(new THREE.Mesh(signGeometry, maskMaterial(signAtlas(labels), { vertexColors: true })));
   }
 
   addStatic(mesh) {
@@ -617,6 +633,7 @@ export class GarageHall {
 
   // Menu accent colour: the LEDs, the selected turntable's ring and the reflections
   setAccent(color) {
+    if (this.reflections.target && this.accent.equals(color)) return;
     this.accent.copy(color);
     this.ledMat.color.copy(color).multiplyScalar(1.3);
     for (let i = 0; i < this.count; i++) this.writeBay(i);
