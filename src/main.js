@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { renderMainView } from './vehicleTransforms.js';
 import { SoundEngine } from './audio.js';
 import { CarCockpit, AMBIENT_COLORS } from './cockpit.js';
 import { CarShadows } from './carShadows.js';
@@ -960,7 +961,7 @@ class OtobanMakasGame {
     if (measuring && mirrorDrawn) this.perfProbe.mirrorPass(performance.now() - mirrorStart);
 
     // 2. Render main First-Person Cockpit Camera
-    this.renderer.render(this.scene, this.camera);
+    renderMainView(this.renderer, this.scene, this.camera, mirrorDrawn);
 
     if (!this.paused) this.perfProbe.frame(frameSec, performance.now() - now, this.pixelRatio,
       this.world, this.camera, this.traffic.vehicles);

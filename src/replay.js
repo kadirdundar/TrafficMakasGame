@@ -175,10 +175,12 @@ export class DroneReplayManager {
   ensurePlayerExteriorModel(carId, paintSlot = 0, parts = {}) {
     const cleanId = getCar(carId).id;
     const paintHex = paintHexOf(paintSlot);
+    // Garage changes replace the parts snapshot. Chase view reuses it every frame.
+    const partsChanged = this.playerParts !== parts;
     this.playerParts = parts;
 
     if (this.loadedCarId === cleanId) {
-      this.playerActiveModel?.setParts?.(parts);
+      if (partsChanged) this.playerActiveModel?.setParts?.(parts);
       if (this.loadedPaintHex !== paintHex && this.playerActiveModel?.bodyMat) {
         this.playerActiveModel.bodyMat.color.setHex(paintHex);
         this.loadedPaintHex = paintHex;

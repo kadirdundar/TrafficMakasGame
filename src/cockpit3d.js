@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { cacheVehicleParts } from './vehicleTransforms.js';
 import { gltfLoader } from './gltfLoader.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { applyFinish, patchCabinMaterial, resolveFinish } from './cabinFinish.js';
@@ -381,6 +382,7 @@ export async function loadCockpit3D({ carType, eyeAnchor, mirrorTexture, paintSc
   );
   mergeStaticMeshes(model, dynamicSubtrees);
   if (wheel) mergeStaticMeshes(pivot);
+  cacheVehicleParts(model, dynamicSubtrees);
 
   let lastNight = null;
   let lastAngle = NaN;

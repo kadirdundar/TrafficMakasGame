@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { cacheVehicleParts } from '../vehicleTransforms.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { createGlowMaterial } from '../vehicleModels.js';
 import { createSpoilerMount } from './spoiler.js';
@@ -202,6 +203,7 @@ export async function loadExterior(cfg, { paintHex = 0xd6182c, plainGlass = fals
   );
   const neon = createNeonGlow(size.x * s, cfg.length);
   group.add(neon.mesh);
+  cacheVehicleParts(model);
 
   const { head: HEAD, tail: TAIL } = cfg;
   let lastKey = '';

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { cacheVehicleParts } from './vehicleTransforms.js';
 import { followSceneEnvironment } from './sceneEnvironment.js';
 import { mergeGeometries, toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
@@ -1374,6 +1375,7 @@ export function createTrafficVehicle(spec, index, variant, paintHex, model = nul
   let night = false;
   let detail = 0;
   let drawn = 0;
+  cacheVehicleParts(group, null, true);
   const showLights = () => {
     lamps.geometry = lightSets[drawn].lamps[night ? 1 : 0][braking ? 1 : 0];
     if (glows) glows.geometry = (drawn >= 2 ? standard : geo).glows[braking ? 1 : 0];
