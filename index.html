@@ -14,8 +14,8 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="Otoban Makas" />
-  <script type="module" crossorigin src="./assets/index-Dz4iyrNW.js"></script>
-  <link rel="stylesheet" crossorigin href="./assets/index-CC41GW1x.css">
+  <script type="module" crossorigin src="./assets/index-DNvzCsGC.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-BCgi6kwI.css">
 </head>
 <body>
   <!-- 3D WebGL Highway Canvas Container -->
@@ -192,6 +192,9 @@
 
   <!-- Menu around the turntable car: home (drive modes), garage and online screens. The game is
        paused while it is open (main.js → openMenu / setScreen). -->
+  <div id="drive-loading" class="drive-loading hidden" role="status">
+    <span class="loader-ring" aria-hidden="true"></span> Sürüş hazırlanıyor…
+  </div>
   <div id="menu-overlay" class="menu-overlay" data-weather="night" data-screen="home">
     <canvas id="garage-canvas" class="garage-canvas" aria-label="3D garaj: sürükleyerek aracı döndür, kaydırarak yaklaş; oklarla yandaki araca yürü"></canvas>
 
