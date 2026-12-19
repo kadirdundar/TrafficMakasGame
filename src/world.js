@@ -1,3 +1,4 @@
+import { skipHiddenTransforms } from './visibleTransforms.js';
 import {
   ROUTE_LENGTH, BRIDGE_START, BRIDGE_END, TOWER_INSET, TUNNEL_START, TUNNEL_END,
   routeDistance, coastalProfileDistance, createHorizon, createSuspensionBridge, paintTrees, treePanel, bank, sailboat, headland, sceneryVariant, nearScenery, roadsideShrubs,
@@ -222,6 +223,23 @@ export function getZoneAt(trackDistM, roadMode = 'highway') {
   if (s >= 5500 && s < 6700) return 'tunnel';
   if (s >= 12500 && s < 14000) return 'bridge';
   return 'highway';
+}
+
+// The cylinder runs along Z after rotation. Its negative Z semicircle
+// becomes the roof, with both ends tucked behind the tile walls. The extra
+// length covers the outside of a bend where neighbouring tangents diverge.
+export function tunnelRoof(half, spacing = 20) {
+  const radius = half + 1.8;
+  const arch = new THREE.CylinderGeometry(radius, radius, spacing + 2.6, 16, 1, true, Math.PI / 2, Math.PI);
+  arch.rotateX(Math.PI / 2);
+  arch.scale(1, 4.6 / radius, 1);
+  arch.translate(0, 2.85, 0);
+  const pos = arch.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    if (Math.abs(pos.getX(i)) > radius - 0.01) pos.setY(i, 0);
+  }
+  arch.computeVertexNormals();
+  return arch;
 }
 
 // Reflection environment (equirectangular, top of the canvas is straight up): a sky gradient from
@@ -2111,11 +2129,8 @@ export class HighwayWorld {
     );
 
     // Tunnel invariant geometries
-    const archRadius = half + 1.8;
-    const tunnelArchGeo = keep(new THREE.CylinderGeometry(archRadius, archRadius, spacing, 16, 1, true, 0, Math.PI));
-    tunnelArchGeo.rotateX(Math.PI / 2);
-    tunnelArchGeo.scale(1, 0.68, 1);
-    tunnelArchGeo.translate(0, 0.35, 0);
+    const tunnelArchGeo = keep(tunnelRoof(half, spacing));
+    const lampX = Math.min(5.8, half);
     const tunnelWallGeo = mergeAndDispose([
       placed(new THREE.BoxGeometry(0.35, 3.2, spacing), -half - 1.5, 1.6, 0),
       placed(new THREE.BoxGeometry(0.35, 3.2, spacing), half + 1.5, 1.6, 0),
@@ -2123,14 +2138,25 @@ export class HighwayWorld {
       placed(new THREE.BoxGeometry(1.2, 0.45, spacing), half + 0.7, 0.22, 0),
     ]);
     const tunnelLightGeo = mergeAndDispose([
-      placed(new THREE.BoxGeometry(0.25, 0.08, spacing), -5.8, 6.2, 0),
-      placed(new THREE.BoxGeometry(0.25, 0.08, spacing), 5.8, 6.2, 0),
+      placed(new THREE.BoxGeometry(0.25, 0.08, spacing), -lampX, 5.8, 0),
+      placed(new THREE.BoxGeometry(0.25, 0.08, spacing), lampX, 5.8, 0),
     ]);
     const tunnelJetGeo = mergeAndDispose([
       placed(new THREE.CylinderGeometry(0.42, 0.42, 3.4, 12), -3.6, 6.1, 0, Math.PI / 2, 0, 0),
       placed(new THREE.CylinderGeometry(0.42, 0.42, 3.4, 12), 3.6, 6.1, 0, Math.PI / 2, 0, 0),
     ]);
+    // Fill the corners between the rectangular lintel and the curved roof
+    // with the same profile, sharing the existing portal frame draw.
+    const steps = tunnelArchGeo.parameters.radialSegments;
+    const archEdge = tunnelArchGeo.attributes.position;
+    const fascia = new THREE.PlaneGeometry(1, 1, steps, 1);
+    for (let i = 0; i <= steps; i++) {
+      const x = -archEdge.getX(i);
+      fascia.attributes.position.setXYZ(i, x, 7.6, 1.24);
+      fascia.attributes.position.setXYZ(i + steps + 1, x, archEdge.getY(i) - 0.02, 1.24);
+    }
     const tunnelPortalFrameGeo = mergeAndDispose([
+      fascia,
       placed(new THREE.BoxGeometry(2.0, 9.4, 2.5), -half - 2.2, 4.7, 0),
       placed(new THREE.BoxGeometry(2.0, 9.4, 2.5), half + 2.2, 4.7, 0),
       placed(new THREE.BoxGeometry((half + 3.2) * 2, 2.4, 2.5), 0, 8.6, 0),
@@ -2438,7 +2464,7 @@ export class HighwayWorld {
       const portalGroup = new THREE.Group();
       portalGroup.add(new THREE.Mesh(tunnelPortalFrameGeo, tunnelFrameMat));
       const portalSign = new THREE.Mesh(tunnelPortalSignGeo, tunnelPortalSignMat);
-      portalSign.position.set(0, 8.6, -1.32);
+      portalSign.position.set(0, 8.6, 1.32);
       portalGroup.add(portalSign);
       portalGroup.visible = false;
       tunnelGroup.add(portalGroup);
@@ -2645,6 +2671,7 @@ export class HighwayWorld {
         }
         if (o.isMesh && !o.userData.mirrorKeep) o.layers.set(MIRROR_SKIP_LAYER);
       });
+      skipHiddenTransforms(segGroup);
       this.scene.add(segGroup);
       this.sceneryItems.push(segGroup);
     }
@@ -2670,8 +2697,10 @@ export class HighwayWorld {
 
     // Recoloured in place: a new fog object makes every fogged material look up its shader
     // program again (and the day/night fade calls this half way through, while driving)
-    if (this.scene.background?.isColor) this.scene.background.setHex(preset.skyColor);
-    else this.scene.background = new THREE.Color(preset.skyColor);
+    this.outdoorSky ??= new THREE.Color();
+    this.tunnelSky ??= new THREE.Color(TUNNEL_ENVIRONMENT.skyColor);
+    this.outdoorSky.setHex(preset.skyColor);
+    if (this.scene.background !== this.tunnelSky) this.scene.background = this.outdoorSky;
     if (this.scene.fog?.isFogExp2) {
       this.scene.fog.color.setHex(preset.fogColor);
       this.scene.fog.density = preset.fogDensity;
@@ -2735,7 +2764,7 @@ export class HighwayWorld {
     L.ambientIntensity = lerp(a.ambientIntensity, b.ambientIntensity, t);
     L.dirIntensity = lerp(a.dirIntensity, b.dirIntensity, t);
 
-    if (this.scene.background?.isColor) mix(this.scene.background, a.skyColor, b.skyColor);
+    mix(this.outdoorSky, a.skyColor, b.skyColor);
     if (this.scene.fog) {
       mix(this.scene.fog.color, a.fogColor, b.fogColor);
       this.scene.fog.density = lerp(a.fogDensity, b.fogDensity, t);
@@ -2868,7 +2897,7 @@ export class HighwayWorld {
     const totalSpan = this.sceneryItems.length * 20; // 360m loop
     const half = this.roadHalfWidth;
     for (const seg of this.sceneryItems) {
-      if (seg.landscape) {
+      if (!isTrack) {
         // Anchor each segment at the centre of its 20 m cell, even after
         // jumping to a replay frame or joining a multiplayer room.
         const z = this.worldDistM + 30 - seg.segIndex * 20;
@@ -2970,7 +2999,15 @@ export class HighwayWorld {
       if (isTunnel) {
         const isPortal = seg.landscape ? s < TUNNEL_START + 20 || s >= TUNNEL_END - 20
           : s < 5520 || s >= 6680;
-        if (seg.portalGroup) seg.portalGroup.visible = isPortal;
+        if (seg.portalGroup) {
+          const entry = s < (seg.landscape ? TUNNEL_START : 5500) + 20;
+          const offset = entry ? 10 : -10;
+          if (isPortal && seg.portalGroup.position.z !== offset) {
+            seg.portalGroup.position.z = offset;
+            seg.portalGroup.updateMatrix();
+          }
+          seg.portalGroup.visible = isPortal;
+        }
       } else if (isBridge) {
         const isPylon = seg.landscape ? s >= BRIDGE_START + TOWER_INSET && s < BRIDGE_START + TOWER_INSET + 20
           : (s >= 12520 && s < 12540) || (s >= 13420 && s < 13440);
@@ -2981,10 +3018,16 @@ export class HighwayWorld {
     // Update player zone environment & lighting transitions
     const playerZone = getZoneAt(this.worldDistM, this.roadMode);
     this.currentZone = playerZone;
+    // The panorama is 240 m away. Show it through the exit only when
+    // the opening lies in front of the panorama, never inside the bore.
+    const enclosed = playerZone === 'tunnel' && (this.roadMode === 'highway'
+      ? routeDistance(this.worldDistM) < TUNNEL_END - 230
+      : ((this.worldDistM % TWO_WAY_CYCLE) + TWO_WAY_CYCLE) % TWO_WAY_CYCLE < 6700 - 230);
+    this.scene.background = enclosed ? this.tunnelSky : this.outdoorSky;
     if (this.horizon) {
       const s = routeDistance(this.worldDistM);
       this.horizon.rotation.y = Math.atan(d0);
-      this.horizon.visible = s < TUNNEL_START + 50 || s > TUNNEL_END - 340;
+      this.horizon.visible = !enclosed;
       const bridge = this.suspensionBridge;
       bridge.visible = s >= 1910 && s < BRIDGE_END + 80;
       if (bridge.visible) {

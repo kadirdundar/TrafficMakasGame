@@ -76,7 +76,6 @@ export class GarageProgressUI {
 
     this.switchEl = document.getElementById('newver-switch');
     this.walletEl = document.getElementById('garage-wallet');
-    this.hudCard = document.getElementById('hud-coins-card');
     this.tabsEl = document.getElementById('garage-tabs');
     this.perfEl = document.getElementById('garage-perf');
     this.upgradesEl = document.getElementById('garage-upgrades');
@@ -123,7 +122,6 @@ export class GarageProgressUI {
     this.car = car;
     const on = this.enabled;
     if (this.walletEl) this.walletEl.hidden = !on;
-    this.hudCard?.classList.toggle('hidden', !on);
     if (this.tabsEl) this.tabsEl.hidden = !on;
     if (this.partsEl) this.partsEl.hidden = !on;
     if (this.finishEl && !on) {

@@ -624,6 +624,7 @@ export function updatePhysics(g, dt, timings) {
   const closureNote = g.roadClosures.takeWarning();
   if (closureNote) g.hud.showMakasNotification(closureNote, 0, 'gold');
 
+  const trafficStart = timings ? performance.now() : 0;
   g.traffic.update(
     dt,
     g.speedKmh,
@@ -640,6 +641,7 @@ export function updatePhysics(g, dt, timings) {
     g.world,
     g.multiplayer.getTrafficContext()
   );
+  if (timings) timings.traffic += performance.now() - trafficStart;
   g.scoring.updateClosureHit();
   g.scoring.updateOvertakeRun();
   g.scoring.updateTrackProgression();
@@ -713,8 +715,10 @@ export function updatePhysics(g, dt, timings) {
       break;
     }
   }
-  const indDanger = document.getElementById('ind-danger');
-  if (indDanger) indDanger.classList.toggle('active', dangerAhead);
+  if (g.hud.dangerAhead !== dangerAhead) {
+    g.hud.dangerAhead = dangerAhead;
+    document.getElementById('ind-danger')?.classList.toggle('active', dangerAhead);
+  }
 
   g.cockpit.update(
     dt,
@@ -740,8 +744,8 @@ export function updatePhysics(g, dt, timings) {
         active: g.radio.isPlaying,
         title: g.radio.currentTrack?.title || '',
       },
-    },
-    radarCars
+      nearbyCars: radarCars,
+    }
   );
 
   if (g.roadNeonGroup) {

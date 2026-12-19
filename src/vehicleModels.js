@@ -1,3 +1,5 @@
+import { skipHiddenTransforms } from './visibleTransforms.js';
+import { ensureIndexed } from './vehicleIndex.js';
 import * as THREE from 'three';
 import { cacheVehicleParts } from './vehicleTransforms.js';
 import { followSceneEnvironment } from './sceneEnvironment.js';
@@ -54,6 +56,9 @@ export function applyPaint(mat, hex) {
   mat.color.setHex(hex);
   mat.metalness = finish ? finish.metalness : 0.6;
   mat.roughness = finish ? finish.roughness : 0.25;
+  // Lambert shells have no metallic response. Match the standard paint's diffuse
+  // component once per repaint so silver doesn't turn white at the LOD boundary.
+  mat.distantColor?.copy(mat.color).multiplyScalar(1 - mat.metalness);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -342,15 +347,6 @@ const smoothstep = (a, b, v) => {
   return t * t * (3 - 2 * t);
 };
 
-function ensureIndexed(geo) {
-  if (!geo || geo.index) return geo;
-  const count = geo.attributes.position.count;
-  const idx = count > 65535 ? new Uint32Array(count) : new Uint16Array(count);
-  for (let i = 0; i < count; i++) idx[i] = i;
-  geo.setIndex(new THREE.BufferAttribute(idx, 1));
-  return geo;
-}
-
 function colorizeGeometry(geo, hex) {
   if (!geo) return null;
   const c = new THREE.Color(hex);
@@ -367,10 +363,11 @@ function colorizeGeometry(geo, hex) {
 }
 
 function prep(geo, keepUv) {
-  const g = geo.index ? geo.toNonIndexed() : geo;
+  // Retain shared vertices. Only flatten when flat normals must be generated.
+  const g = geo.index && !geo.attributes.normal ? geo.toNonIndexed() : geo;
   if (!keepUv && g.attributes.uv) g.deleteAttribute('uv');
   if (!g.attributes.normal) g.computeVertexNormals();
-  return g;
+  return ensureIndexed(g);
 }
 
 function merge(list, keepUv = false) {
@@ -1158,11 +1155,11 @@ export function createModelGeometry(parts, info) {
   out.rim = wheelSpinAttribute(parts.rim, hubOf);
   // Lamps are lit by vertex colour (finishLights): only their shape is taken from the model
   const lamp = (g) => {
-    const flat = g.index ? g.toNonIndexed() : g.clone();
-    for (const name of Object.keys(flat.attributes)) {
-      if (name !== 'position' && name !== 'normal') flat.deleteAttribute(name);
+    const lampGeo = g.clone();
+    for (const name of Object.keys(lampGeo.attributes)) {
+      if (name !== 'position' && name !== 'normal') lampGeo.deleteAttribute(name);
     }
-    return flat;
+    return ensureIndexed(lampGeo);
   };
   out.head = lamp(parts.head);
   out.tail = lamp(parts.tail);
@@ -1228,8 +1225,9 @@ function addBlinkerHalo(blinker, haloGeo) {
 
 // Per-car paint (colour is synced in multiplayer). No clear-coat layer: it is one of the most
 // expensive lighting terms and there can be 24 cars on screen.
-function createPaintMaterial(paintHex) {
+function createPaintMaterial(paintHex, distantColor) {
   const mat = followSceneEnvironment(new THREE.MeshStandardMaterial({ envMapIntensity: 1.15 }));
+  mat.distantColor = distantColor;
   applyPaint(mat, paintHex);
   return mat;
 }
@@ -1290,7 +1288,8 @@ export function createTrafficVehicle(spec, index, variant, paintHex, model = nul
   const rimDesign = S.truck ? 'multi' : RIM_DESIGN_KEYS[(index + variant) % RIM_DESIGN_KEYS.length];
   const geo = model || getStyleGeometry(spec, style, blackRoof, rimDesign);
 
-  const bodyMat = createPaintMaterial(paintHex);
+  const farPaint = new THREE.MeshLambertMaterial({ vertexColors: true });
+  const bodyMat = createPaintMaterial(paintHex, farPaint.color);
 
   // `group` is placed on the road and turned by the traffic; `body` inside it rolls, pitches and
   // bobs on its suspension. The glows and road pools stay level with the road.
@@ -1335,8 +1334,6 @@ export function createTrafficVehicle(spec, index, variant, paintHex, model = nul
   const low = distantBody(spec, silhouette, roof, 2);
   const tiny = distantBody(spec, silhouette, roof, 3);
   const medium = geo.far || low;
-  const farPaint = new THREE.MeshLambertMaterial({ vertexColors: true });
-  farPaint.color = bodyMat.color;
   const shell = add(low.shell, farPaint);
   shell.userData.batchTint = true;
   shell.userData.batchGeometries = [low.shell, tiny.shell];
@@ -1375,6 +1372,7 @@ export function createTrafficVehicle(spec, index, variant, paintHex, model = nul
   let night = false;
   let detail = 0;
   let drawn = 0;
+  skipHiddenTransforms(group);
   cacheVehicleParts(group, null, true);
   const showLights = () => {
     lamps.geometry = lightSets[drawn].lamps[night ? 1 : 0][braking ? 1 : 0];

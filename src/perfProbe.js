@@ -81,8 +81,8 @@ export class PerfProbe {
     return this.timings;
   }
 
-  // CPU submission time includes scene preparation and 2D readback, not GPU timing.
   mirrorPass(ms) {
+    this.timings.mirrorMs = ms;
     this.timings.cpu.mirror.push(ms);
     const m = this.mirror;
     m.passes++;
@@ -96,7 +96,10 @@ export class PerfProbe {
   // after it, so a frame can be slow while workMs is small — the GPU or frame scheduling may be limiting).
   frame(frameSec, workMs, pixelRatio, world, camera, vehicles) {
     if (this.state !== 'armed' && this.state !== 'recording') return;
-    if (frameSec > 1) return; // app was in the background
+    if (frameSec > 1) {
+      this.timings.previous.valid = false;
+      return;
+    }
     if (this.state === 'armed') {
       this.state = 'recording';
       this.startedAt = new Date().toISOString();
@@ -134,7 +137,9 @@ export class PerfProbe {
     }
     this.visible.sum += count;
     this.visible.max = Math.max(this.visible.max, count);
-    const zone = (this.zones[probeZone(world)] ??= { frames: 0, sec: 0, slow: 0, tris: 0 });
+    const area = probeZone(world);
+    this.timings.recordFrame(this.drivenSec, frameSec, workMs, area, count, info);
+    const zone = (this.zones[area] ??= { frames: 0, sec: 0, slow: 0, tris: 0 });
     zone.frames++;
     zone.sec += frameSec;
     zone.tris += info.triangles;
@@ -227,6 +232,7 @@ export class PerfProbe {
         over50: frames.filter((f) => f > 50).length,
         over100: frames.filter((f) => f > 100).length,
         startMax: r1(this.warmMaxMs),
+        slowest: this.timings.slowest,
       },
       pixelRatio: { start: this.ratio.start, min: this.ratio.min, end: this.ratio.end, drops: this.ratio.drops },
       draws: { avg: Math.round(this.calls.sum / (n || 1)), max: this.calls.max },
@@ -265,6 +271,7 @@ export class PerfProbe {
     const { cpuMs, gpuMs, gpuSupported } = result.timings;
     const times = t => t ? t.avg + ' / ' + t.p95 : 'Örnek yok';
     const gpu = t => gpuSupported ? times(t) : 'Desteklenmiyor';
+    const worst = result.hitches.slowest[0];
     const rows = [
       ['Kamera · trafik', result.camera + ' · ' + ({ performance: 'Performans', balanced: 'Dengeli', high: 'Yüksek' })[result.trafficQuality]],
       ['Grafik · çözünürlük', (result.graphics === 'classic' ? 'Klasik' : 'Detaylı') + (result.adaptive ? ' · Otomatik' : ' · Sabit')],
@@ -275,6 +282,7 @@ export class PerfProbe {
       ['FPS (ilk / orta / son üçte bir)', result.fps.thirds.join(' / ')],
       ['Kare süresi p95 / maks (ms)', `${result.frameMs.p95} / ${result.frameMs.max}`],
       ['JS iş süresi ort / p95 (ms)', `${result.workMs.avg} / ${result.workMs.p95}`],
+      ['Trafik CPU ort / p95 (ms)', times(cpuMs.traffic)],
       ['Çevre CPU ort / p95 (ms)', times(cpuMs.world)],
       ['Ana CPU ort / p95 (ms)', times(cpuMs.main)],
       ['Ana GPU ort / p95 (ms)', gpu(gpuMs.main)],
@@ -282,8 +290,12 @@ export class PerfProbe {
         ['Ayna CPU ort / p95 (ms)', times(cpuMs.mirror)],
         ['Ayna GPU ort / p95 (ms)', gpu(gpuMs.mirror)],
       ] : []),
-      ...(cpuMs.readback ? [['2D piksel okuma ort / p95 (ms)', times(cpuMs.readback)]] : []),
       ['Takılma >33 / >50 / >100 ms', `${result.hitches.over33} / ${result.hitches.over50} / ${result.hitches.over100}`],
+      ...(worst ? [
+        ['Takılma (sn) · görünen araç', `${worst.atSec} · ${worst.cars}`],
+        ['Ana / ayna / trafik / çevre (ms)', `${worst.mainMs} / ${worst.mirrorMs} / ${worst.trafficMs} / ${worst.worldMs}`],
+        ['Diğer JS / döngü dışı (ms)', `${worst.otherMs} / ${worst.outsideMs}`],
+      ] : []),
       ['Çözünürlük (başta → en düşük)', `${result.pixelRatio.start}x → ${result.pixelRatio.min}x (${result.pixelRatio.drops} düşüş)`],
       ['Çizim çağrısı ort / maks', `${result.draws.avg} / ${result.draws.max}`],
       ['Üçgen ort', result.tris.avg.toLocaleString('tr-TR')],

@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Scene } from 'three';
+import { DrawBatcher } from '../src/drawBatcher.js';
+import { Color, Scene } from 'three';
 import { TrafficManager } from '../src/traffic.js';
-import { trafficDetail } from '../src/vehicleModels.js';
+import { applyPaint, trafficDetail } from '../src/vehicleModels.js';
 
 test('distance tiers handle jumps, hysteresis and quality choices', () => {
   assert.deepEqual([24, 25, 60, 120].map(d => trafficDetail(d, 0)), [0, 1, 2, 3]);
@@ -23,14 +24,7 @@ function triangles(group) {
 }
 
 test('standard traffic uses shared lighter meshes and restores lamps and geometry after the mirror', t => {
-  // Canvas drawing is irrelevant to the geometry checks. Stub the plate and halo textures.
-  const context = new Proxy({}, { get: () => () => ({ width: 100, addColorStop() {} }) });
-  const previous = globalThis.document;
-  globalThis.document = { createElement: () => ({ getContext: () => context }) };
-  t.after(() => {
-    if (previous === undefined) delete globalThis.document;
-    else globalThis.document = previous;
-  });
+  stubCanvas(t);
   const traffic = new TrafficManager(new Scene(), { quality: 'performance' });
   assert.equal(traffic.modelRequest, undefined);
   assert.equal(traffic.vehicles.length, 24);
@@ -79,5 +73,42 @@ test('balanced traffic detail follows speed without overriding quality or flicke
     assert.equal(trafficDetail(threshold - 4, 1, 'balanced', speed), 0);
     assert.equal(trafficDetail(25, 0, 'high', speed), 0);
     assert.equal(trafficDetail(25, 0, 'performance', speed), 1);
+  }
+});
+
+
+function stubCanvas(t) {
+  // Canvas drawing is irrelevant to the geometry checks. Stub the plate and halo textures.
+  const context = new Proxy({}, { get: () => () => ({ width: 100, addColorStop() {} }) });
+  const previous = globalThis.document;
+  globalThis.document = { createElement: () => ({ getContext: () => context }) };
+  t.after(() => {
+    if (previous === undefined) delete globalThis.document;
+    else globalThis.document = previous;
+  });
+}
+
+test('distant metallic paint follows repaints even when the shell was hidden', t => {
+  stubCanvas(t);
+  const scene = new Scene();
+  const traffic = new TrafficManager(scene, { quality: 'performance' });
+  const batcher = new DrawBatcher(scene);
+  batcher.watch(() => traffic.vehicles.map(car => car.mesh));
+  const { visual, mesh, bodyMat } = traffic.vehicles[0];
+  mesh.visible = true;
+  const shell = visual.body.children.find(part => part.material.isMeshLambertMaterial);
+  for (const [hex, distance] of [[0xb6bdc6, 160], [0x9c0e1b, 85], [0xf1f3f5, 160]]) {
+    visual.setDistance(10);
+    batcher.update();
+    applyPaint(bodyMat, hex);
+    visual.setDistance(distance);
+    batcher.update();
+    assert.ok(shell.visible);
+    const proxy = batcher.proxies.get(shell);
+    const tint = new Color();
+    proxy.batch.mesh.getColorAt(proxy.id, tint);
+    assert.equal(bodyMat.color.getHex(), hex);
+    assert.ok(tint.toArray().every((component, i) =>
+      Math.abs(component - bodyMat.color.toArray()[i] * (1 - bodyMat.metalness)) < 1e-6));
   }
 });

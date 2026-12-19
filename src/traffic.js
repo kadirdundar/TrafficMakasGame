@@ -202,6 +202,7 @@ export class TrafficManager {
   // procedural cars drive on. The loader is a chunk of its own, so the game starts without it.
   useCarModels() {
     if (this.modelRequest) return;
+    this.modelsPending = true;
     this.modelRequest = this.modelsAfter
       .then(() => import('./trafficModels.js'))
       .then(async ({ loadTrafficModels, trafficModelFor }) => {
@@ -214,7 +215,8 @@ export class TrafficManager {
         // The preference can change while the models are downloading.
         this.applyVisuals();
       })
-      .catch((err) => console.warn('Trafik araç modelleri yüklenemedi, çizim araçlar kullanılıyor:', err));
+      .catch((err) => console.warn('Trafik araç modelleri yüklenemedi, çizim araçlar kullanılıyor:', err))
+      .finally(() => { this.modelsPending = false; });
   }
 
   setQuality(quality) {

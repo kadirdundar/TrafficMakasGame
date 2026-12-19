@@ -1,4 +1,3 @@
-import { MATCH_TARGET_POINTS, SLOT_STYLES } from '../multiplayer.js';
 import { MATCH_WIN_COINS } from '../progression/config.js';
 import {
   MAX_HITS,
@@ -6,12 +5,14 @@ import {
   formatPlayTime,
 } from './constants.js';
 
+const pointsFormat = new Intl.NumberFormat('tr-TR');
+
 export class HudController {
   constructor(game) {
     this.game = game;
     this.hudEls = {};
     this.hudCache = {};
-    this.mpRows = new Map();
+    this.numbers = {};
     this.fpsMeter = null;
     this.driftMeterShown = false;
     this.damageHudKey = '';
@@ -27,23 +28,38 @@ export class HudController {
     }
   }
 
+  setPoints(id, value, prefix = '') {
+    if (this.numbers[id] === value) return;
+    this.numbers[id] = value;
+    this.setHudText(id, prefix + pointsFormat.format(value));
+  }
+
   updateHUD() {
     const g = this.game;
-    this.setHudText('hud-score', Math.floor(g.score).toLocaleString('tr-TR'));
-    if (g.chaseView) {
-      // No dashboard in sight: speed and gear on the screen instead
-      this.setHudText('chase-speed', String(Math.round(g.speedKmh)));
-      this.setHudText('chase-gear', `D${g.gear}`);
-    }
-    this.setHudText('hud-best', Math.floor(g.bestScore).toLocaleString('tr-TR'));
+    this.setPoints('hud-score', Math.floor(g.score));
 
-    // Sürüş / Oyun Süresi Sayacı (MM:SS)
-    const playTimeStr = formatPlayTime(g.playTimeSec);
-    this.setHudText('hud-play-time', playTimeStr);
-    const timeCard = this.hudEls['time-card'] ?? (this.hudEls['time-card'] = document.getElementById('time-card'));
-    if (timeCard && this.hudCache.timeTooltip !== playTimeStr) {
-      this.hudCache.timeTooltip = playTimeStr;
-      timeCard.title = `Başlangıç: ${g.startTimeStr || '--:--'} • Sürüş Süresi: ${playTimeStr}`;
+    const speed = Math.round(g.speedKmh);
+    if (speed !== this.lastSpeed || g.gear !== this.lastGear || g.chaseView !== this.lastChase) {
+      this.lastSpeed = speed;
+      this.lastGear = g.gear;
+      this.lastChase = g.chaseView;
+      const gear = `D${g.gear}`;
+      this.setHudText('mini-speed', String(speed));
+      this.setHudText('mini-gear', gear);
+      if (g.chaseView) {
+        this.setHudText('chase-speed', String(speed));
+        this.setHudText('chase-gear', gear);
+      }
+    }
+
+    const second = Math.floor(g.playTimeSec || 0);
+    if (second !== this.lastSecond || g.startTimeStr !== this.lastStart) {
+      this.lastSecond = second;
+      this.lastStart = g.startTimeStr;
+      const playTimeStr = formatPlayTime(second);
+      this.setHudText('hud-play-time', playTimeStr);
+      const timeCard = this.hudEls['time-card'] ??= document.getElementById('time-card');
+      if (timeCard) timeCard.title = `Başlangıç: ${g.startTimeStr || '--:--'} • Sürüş Süresi: ${playTimeStr}`;
     }
 
     this.setHudText('hud-combo', `${g.combo.toFixed(1)}x`);
@@ -53,83 +69,17 @@ export class HudController {
       document.getElementById('combo-card')?.classList.toggle('hot', hot);
     }
 
-    this.setHudText('mini-speed', String(Math.round(g.speedKmh)));
-    this.setHudText('mini-gear', `D${g.gear}`);
-
-    if (g.newVersion) this.setHudText('hud-coins', `+${g.runCoins.toLocaleString('tr-TR')}`);
-
     const distStr = (g.tripDistanceKm || 0).toFixed(2);
     this.setHudText('hud-distance', distStr);
     this.setHudText('mini-distance', distStr);
-
-    this.updateMultiplayerHud();
-  }
-
-  // One row per friend in the room (name in their slot colour, gap, speed/combo/score).
-  // Rows are created/removed as players come and go; text is only rewritten when it changes.
-  updateMultiplayerHud() {
-    const g = this.game;
-    const list = document.getElementById('mp-peer-list');
-    if (!list) return;
-    const players = g.multiplayer.connected ? g.multiplayer.getRemotePlayers() : [];
-    const match = g.multiplayer.connected ? g.multiplayer.match : null;
-    this.setHudText(
-      'mp-match-line',
-      match
-        ? `TUR ${match.round} • SEN ${g.multiplayer.pointsOf(g.multiplayer.localId)} PUAN • İLK ${MATCH_TARGET_POINTS} KAZANIR`
-        : ''
-    );
-
-    for (const [id, row] of this.mpRows) {
-      if (!g.multiplayer.connected || !g.multiplayer.players.has(id)) {
-        row.el.remove();
-        this.mpRows.delete(id);
-      }
-    }
-
-    for (const peer of players) {
-      let row = this.mpRows.get(peer.id);
-      if (!row) {
-        const el = document.createElement('div');
-        el.className = 'mp-peer-row';
-        el.style.setProperty('--tag', SLOT_STYLES[peer.slot % SLOT_STYLES.length].tag);
-        const name = document.createElement('span');
-        name.className = 'mp-peer-name';
-        const pts = document.createElement('span');
-        pts.className = 'mp-peer-pts';
-        const dist = document.createElement('span');
-        dist.className = 'mp-peer-dist';
-        const stats = document.createElement('span');
-        stats.className = 'mp-peer-stats';
-        el.append(name, pts, dist, stats);
-        list.appendChild(el);
-        row = { el, name, pts, dist, stats, text: {} };
-        this.mpRows.set(peer.id, row);
-      }
-
-      const distM = Math.round(Math.abs(peer.relZ));
-      const texts = {
-        name: peer.name.toUpperCase(),
-        pts: `★${g.multiplayer.pointsOf(peer.id)}`,
-        dist: peer.burning ? '🔥 YANDI' : distM <= 4 ? '🔥 YAN YANA' : peer.relZ < 0 ? `▲ ${distM}m` : `▼ ${distM}m`,
-        stats: `${Math.round(peer.speedKmh)} KM/S • ${peer.combo.toFixed(1)}x • ${Math.floor(peer.score).toLocaleString('tr-TR')} P`,
-      };
-      for (const key of ['name', 'pts', 'dist', 'stats']) {
-        if (row.text[key] !== texts[key]) {
-          row.text[key] = texts[key];
-          row[key].textContent = texts[key];
-        }
-      }
-    }
   }
 
   triggerScreenFlash(className) {
     const vig = document.getElementById('screen-vignette');
     if (!vig) return;
-    vig.classList.remove('crash-flash');
-    void vig.offsetWidth;
+    clearTimeout(this.flashTimer);
     vig.classList.add(className);
-    setTimeout(() => {
+    this.flashTimer = setTimeout(() => {
       vig.classList.remove(className);
     }, 320);
   }
@@ -155,11 +105,11 @@ export class HudController {
     if (newest && !newest.classList.contains('leaving') && newest.dataset.key === key) {
       newest._count += 1;
       newest._pts += pts;
-      newest.querySelector('.makas-title').textContent = title;
-      newest.querySelector('.makas-count').textContent = `×${newest._count}`;
-      newest.querySelector('.makas-pts').textContent = newest._pts > 0 ? `+${newest._pts}` : '';
-      newest.classList.remove('bump');
-      void newest.offsetWidth;
+      if (newest._title.textContent !== title) newest._title.textContent = title;
+      newest._counter.textContent = `×${newest._count}`;
+      newest._points.textContent = newest._pts > 0 ? `+${newest._pts}` : '';
+      // Alternate equivalent animations without forcing a layout read.
+      newest.classList.toggle('bump-alt');
       newest.classList.add('bump');
       scheduleExit(newest);
       return;
@@ -180,11 +130,15 @@ export class HudController {
     const ptsEl = document.createElement('span');
     ptsEl.className = 'makas-pts';
     ptsEl.textContent = pts > 0 ? `+${pts}` : '';
+    item._title = titleEl;
+    item._counter = countEl;
+    item._points = ptsEl;
     item.append(titleEl, countEl, ptsEl);
 
     // Newest on top, older chips fade/shrink via CSS
     feed.prepend(item);
     while (feed.children.length > 3) {
+      clearTimeout(feed.lastElementChild._exitTimer);
       feed.lastElementChild.remove();
     }
     scheduleExit(item);

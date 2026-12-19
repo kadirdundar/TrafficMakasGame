@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { AMBIENT_COLORS } from '../cockpit.js';
 import { CAR_LIST, CARS } from '../cars/index.js';
 import { createNeonGlow, createNeonSpill } from '../cars/neon.js';
-import { CUSTOM_PAINT, MAX_PLAYERS, normPaintSlot, paintHexOf } from '../multiplayer.js';
+import { CUSTOM_PAINT, normPaintSlot, paintHexOf } from '../multiplayer.js';
 import { PaintCreator } from '../paintCreator.js';
 import { neonColorHex } from '../progression/config.js';
 import { resolveChassis, resolveDrivetrain } from '../progression/drivetrain.js';
@@ -52,11 +52,6 @@ export class MenuUIController {
 
     g.input.bindKeyboard();
 
-    // Quick Top HUD Buttons
-    document.getElementById('btn-mp-quick')?.addEventListener('click', () => {
-      this.openMenu('online');
-    });
-
     // Result card after a crash (single player)
     document.getElementById('btn-gameover-retry')?.addEventListener('click', () => this.restartDrive());
     document.getElementById('btn-gameover-garage')?.addEventListener('click', () => {
@@ -65,7 +60,7 @@ export class MenuUIController {
     });
     document.getElementById('btn-gameover-home')?.addEventListener('click', () => this.endDrive());
 
-    // Multiplayer Lobby Buttons (up to MAX_PLAYERS in one room)
+    // Multiplayer Lobby Buttons (up to 4 players in one room)
     const nameInput = document.getElementById('mp-player-name');
     if (nameInput && localStorage.getItem('otoban_player_name')) {
       nameInput.value = localStorage.getItem('otoban_player_name');
@@ -431,10 +426,8 @@ export class MenuUIController {
     // straight away and startReplay for the replay car if the player is quicker.
     const loadDriveModels = () => {
       if (g.selectedCar !== carId || (shown && g.uiState !== 'menu')) return; // not mid-drive
-      const previous = g.cockpit.interior3d;
-      g.cockpit.setCarType(carId, g.cabinEyeAnchor()).then(() => {
-        if (g.paused && g.selectedCar === carId && previous !== g.cockpit.interior3d) g.warmCoveredRoad();
-      });
+      // The initial selection is loaded by garageFirst after the showroom.
+      if (switchShowroom) g.loadCockpit3D();
       g.replay?.ensurePlayerExteriorModel(carId, g.selectedPaintSlot || 0, g.fittedParts());
     };
     if (shown && g.uiState === 'menu') {
@@ -595,16 +588,13 @@ export class MenuUIController {
     g.replay?.ensurePlayerExteriorModel(g.selectedCar, g.selectedPaintSlot, g.fittedParts());
   }
 
-  syncMultiplayerUI({ connected, connecting, role, roomCode, playerCount, message }) {
+  syncMultiplayerUI({ connected, connecting, role, roomCode, message }) {
     const statusText = document.getElementById('mp-status-text');
     const codeBadge = document.getElementById('mp-active-code-badge');
     const codeVal = document.getElementById('mp-room-code-val');
     const hostBtn = document.getElementById('btn-mp-host');
     const joinBtn = document.getElementById('btn-mp-join');
     const leaveBtn = document.getElementById('btn-mp-leave');
-    const hudCard = document.getElementById('mp-hud-card');
-    const quickBtn = document.getElementById('btn-mp-quick');
-    const quickLabel = document.getElementById('mp-quick-label');
 
     if (statusText && message) statusText.textContent = message;
     if (codeBadge && codeVal) {
@@ -636,16 +626,7 @@ export class MenuUIController {
     if (leaveBtn) {
       leaveBtn.classList.toggle('hidden', !role);
     }
-    if (hudCard) {
-      hudCard.classList.toggle('hidden', !connected);
-      if (!connected) this.game.hud.hideRoundBanner();
-    }
-    if (quickBtn) {
-      quickBtn.classList.toggle('connected', Boolean(connected));
-    }
-    if (quickLabel) {
-      quickLabel.textContent = connected ? `Oda ${roomCode} · ${playerCount}/${MAX_PLAYERS}` : `${MAX_PLAYERS} Kişilik`;
-    }
+    if (!connected) this.game.hud.hideRoundBanner();
     document.getElementById('tab-online-dot')?.classList.toggle('on', Boolean(connected));
   }
 
@@ -699,6 +680,7 @@ export class MenuUIController {
 
   setUiState(state) {
     const g = this.game;
+    g.cancelDriveStart();
     g.uiState = state;
     g.paused = state !== 'drive';
     if (g.paused) {
@@ -757,6 +739,7 @@ export class MenuUIController {
   // background, the phone turned upright).
   openPause() {
     const g = this.game;
+    if (g.startingDrive) return g.cancelDriveStart();
     if (g.uiState !== 'drive' && g.uiState !== 'countdown') return;
     this.cancelCountdown();
     g.input.releaseInputs();
@@ -793,6 +776,7 @@ export class MenuUIController {
 
   startCountdown() {
     const g = this.game;
+    if (!g.cabinReady()) return g.waitForDrive(() => this.startCountdown());
     this.cancelCountdown();
     this.closeSettings();
     document.getElementById('menu-overlay')?.classList.add('hidden');
@@ -808,8 +792,7 @@ export class MenuUIController {
       box.classList.remove('hidden');
       box.classList.toggle('go', go);
       num.textContent = text;
-      num.classList.remove('tick');
-      void num.offsetWidth;
+      num.classList.toggle('tick-alt');
       num.classList.add('tick');
       g.sound.playSelektorClick();
     };
@@ -835,8 +818,7 @@ export class MenuUIController {
 
   // Pause card: the same road again from a standstill
   restartDrive() {
-    this.game.resetRun();
-    this.game.beginDrive();
+    this.game.startFreshDrive();
   }
 
   // Pause card: the drive ends and the home screen opens; the coins it earned stay beside the

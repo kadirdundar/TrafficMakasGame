@@ -1,3 +1,4 @@
+import { updateScreens } from './cockpitScreens.js';
 import * as THREE from 'three';
 import { cacheVehicleParts } from './vehicleTransforms.js';
 import { gltfLoader } from './gltfLoader.js';
@@ -14,7 +15,6 @@ import { createWindscreenRain } from './windscreenRain.js';
 // Optional cockpit fields (src/cars/README.md) fall back to these
 const COCKPIT_DEFAULTS = {
   scale: 1,
-  wheelRadius: 0.18,
   steerSign: -1,
   softMaterials: new Set(),
   screens: {},
@@ -27,7 +27,6 @@ const COCKPIT_DEFAULTS = {
 };
 
 const CABIN_NIGHT_GLOW = 0.22;
-const SCREEN_REPAINT_MS = 80;
 
 const WIPER_REST = THREE.MathUtils.degToRad(22);
 const WIPER_SWEEP = THREE.MathUtils.degToRad(79);
@@ -37,8 +36,6 @@ const PORTRAIT_SEAT_UP = 0.05;
 
 const Z_AXIS = new THREE.Vector3(0, 0, 1);
 const _spin = new THREE.Quaternion();
-const _v = new THREE.Vector3();
-const _w = new THREE.Vector3();
 const _x = new THREE.Vector3();
 const _y = new THREE.Vector3();
 const _m = new THREE.Matrix4();
@@ -288,10 +285,12 @@ export async function loadCockpit3D({ carType, eyeAnchor, mirrorTexture, paintSc
   const screens = Object.entries(cfg.screens).map(([name, def]) => {
     const screen = createScreen(def);
     screen.name = name;
+    const standard = name === 'cluster' && !cfg.screenPainters?.cluster;
+    screen.refresh = standard ? 'cluster' : def.refresh;
     model.add(screen.mesh);
     return screen;
   });
-  let lastPaint = -Infinity;
+  screens.sort((a, b) => Number(b.name === 'cluster') - Number(a.name === 'cluster'));
 
   // Ambient LED contour strips
   const leds = createLedStrips(cfg.ledPaths);
@@ -401,6 +400,8 @@ export async function loadCockpit3D({ carType, eyeAnchor, mirrorTexture, paintSc
       dt = 0,
       raining = false,
       speedKmh = 0,
+      screenState,
+      speedoMax,
     }) {
       if (aspect !== lastAspect) {
         lastAspect = aspect;
@@ -408,19 +409,7 @@ export async function loadCockpit3D({ carType, eyeAnchor, mirrorTexture, paintSc
         model.position.set(basePosition.x, basePosition.y - PORTRAIT_SEAT_UP * t, basePosition.z - PORTRAIT_SEAT_BACK * t);
       }
 
-      const now = performance.now();
-      if (paintScreen && now - lastPaint >= SCREEN_REPAINT_MS) {
-        lastPaint = now;
-        for (const s of screens) {
-          const k = s.canvas.width / s.logical[0];
-          s.ctx.setTransform(1, 0, 0, 1, 0, 0);
-          s.ctx.fillStyle = '#05070c';
-          s.ctx.fillRect(0, 0, s.canvas.width, s.canvas.height);
-          s.ctx.setTransform(k, 0, 0, k, 0, 0);
-          paintScreen(s.name, s.ctx, s.logical[0], s.logical[1]);
-          s.texture.needsUpdate = true;
-        }
-      }
+      updateScreens(screens, paintScreen, screenState, speedoMax, ambientHex, performance.now());
 
       // Ambient light as in a real car: a light guide behind a diffuser, so the line is a soft,
       // slightly paler tint of the colour (not a saturated neon tube), barely there by day and
@@ -460,17 +449,6 @@ export async function loadCockpit3D({ carType, eyeAnchor, mirrorTexture, paintSc
         const glow = cfg.cabinNightGlow ?? CABIN_NIGHT_GLOW;
         cabinMats.forEach((m) => (m.emissiveIntensity = 0.05 + (glow - 0.05) * level));
       }
-    },
-    // Screen-space circle of the wheel rim (CSS px) for mouse/touch steering
-    getWheelScreenBounds(camera) {
-      pivot.updateWorldMatrix(true, false);
-      _v.setFromMatrixPosition(pivot.matrixWorld).project(camera);
-      _w.set(cfg.wheelRadius, 0, 0).applyMatrix4(pivot.matrixWorld).project(camera);
-      const cx = (_v.x * 0.5 + 0.5) * window.innerWidth;
-      const cy = (-_v.y * 0.5 + 0.5) * window.innerHeight;
-      const rx = (_w.x * 0.5 + 0.5) * window.innerWidth;
-      const ry = (-_w.y * 0.5 + 0.5) * window.innerHeight;
-      return { cx, cy, r: Math.hypot(rx - cx, ry - cy) };
     },
   };
 }

@@ -20,8 +20,8 @@
   <!-- 3D WebGL Highway Canvas Container -->
   <div id="canvas-container" aria-label="3D Otoyol Ekranı"></div>
 
-  <!-- Photorealistic Audi A8 Cockpit Interactive Layer -->
-  <canvas id="cockpit-canvas" aria-label="Audi A8 İnteraktif Kokpit"></canvas>
+  <!-- Touch steering surface -->
+  <canvas id="cockpit-canvas" width="1" height="1" aria-label="Direksiyon kontrol alanı"></canvas>
 
   <!-- Flash / Damage / Near-Miss Screen Vignette -->
   <div id="screen-vignette" class="vignette"></div>
@@ -36,36 +36,23 @@
   <!-- Top HUD Bar -->
   <header id="hud-top" class="hud-top">
     <div class="hud-stats">
-      <div class="stat-card score-card">
-        <span class="stat-label">SKOR</span>
-        <span id="hud-score" class="stat-value">0</span>
-      </div>
-      <!-- Hits the car can still take: 3 knocks (a head-on counts double) and it burns -->
-      <div id="hud-damage-card" class="stat-card damage-card" title="Araç dayanıklılığı: 3 darbede araç yanar, temiz sürüş tamir eder">
-        <span class="stat-label">ARAÇ</span>
-        <div class="damage-pips"><i></i><i></i><i></i></div>
-      </div>
-      <div class="stat-card time-card" id="time-card" title="Oyuna Başlama / Sürüş Süresi">
-        <span class="stat-label">SÜRÜŞ SÜRESİ</span>
-        <div class="time-row">
+      <!-- One strip: score, hits the car can still take (3 knocks, a head-on counts double, and it
+           burns), drive time and distance -->
+      <div class="hud-strip">
+        <div class="hud-seg score-seg" title="Skor">
+          <span class="stat-label">SKOR</span>
+          <span id="hud-score" class="stat-value">0</span>
+        </div>
+        <div id="hud-damage-card" class="hud-seg damage-card" title="Araç dayanıklılığı: 3 darbede araç yanar, temiz sürüş tamir eder">
+          <div class="damage-pips"><i></i><i></i><i></i></div>
+        </div>
+        <div class="hud-seg" id="time-card" title="Sürüş Süresi">
           <span id="hud-play-time" class="stat-value time-val">00:00</span>
         </div>
-      </div>
-      <div class="stat-card distance-card" id="distance-card" title="Kat Edilen Gerçek Yol Mesafesi">
-        <span class="stat-label">KM SAYACI</span>
-        <div class="distance-row">
+        <div class="hud-seg distance-row" id="distance-card" title="Kat Edilen Gerçek Yol Mesafesi">
           <span id="hud-distance" class="stat-value distance-val">0.00</span>
           <small class="distance-unit">KM</small>
         </div>
-      </div>
-      <!-- New version: coins earned in this drive (src/progression/) -->
-      <div id="hud-coins-card" class="stat-card coins-card hidden" title="Bu sürüşte kazandığın para">
-        <span class="stat-label">KAZANÇ</span>
-        <span id="hud-coins" class="stat-value">+0</span>
-      </div>
-      <div class="stat-card best-card hide-mobile">
-        <span class="stat-label">EN İYİ SKOR</span>
-        <span id="hud-best" class="stat-value">0</span>
       </div>
       <!-- Track Lap Timing Card (Visible in Track Mode) -->
       <div id="hud-track-card" class="stat-card track-card hidden">
@@ -76,19 +63,11 @@
           <small id="hud-lap-best" class="track-best-label" title="En iyi tur süresi">EN İYİ: --:--</small>
         </div>
       </div>
-      <!-- Live Friends Card (Visible when connected): one row per friend, filled in by main.js -->
-      <div id="mp-hud-card" class="stat-card mp-hud-card hidden">
-        <div id="mp-match-line" class="mp-match-line"></div>
-        <div id="mp-peer-list" class="mp-peer-list"></div>
-      </div>
     </div>
 
-    <!-- Quick Toolbar (Multiplayer, Weather, Ambient LED, Camera, Audio, Pause) -->
+    <!-- Quick Toolbar: camera, radio, sound and pause as icons. Weather, ambient LED and wipers
+         stay on their keys (T, L, V) and are hidden here. -->
     <div class="hud-toolbar">
-      <button id="btn-mp-quick" class="QuickBtn mp-quick-btn" title="4 Kişiye Kadar Oda Kur / Katıl">
-        <span>👥</span>
-        <span id="mp-quick-label" class="btn-text">4 Kişilik</span>
-      </button>
       <button id="btn-weather" class="QuickBtn" title="Hava Durumu / Zaman (T)">
         <span id="weather-icon">🌙</span>
         <span id="weather-label" class="btn-text">Gece</span>
@@ -191,6 +170,14 @@
 
   <!-- Menu around the turntable car: home (drive modes), garage and online screens. The game is
        paused while it is open (main.js → openMenu / setScreen). -->
+  <div id="drive-loading" class="drive-loading hidden">
+    <span class="loader-ring" aria-hidden="true"></span>
+    <span id="drive-loading-status" role="status">Yükleniyor…</span>
+    <div>
+      <button type="button" id="drive-retry" hidden>Tekrar dene</button>
+      <button type="button" id="drive-cancel">Geri dön</button>
+    </div>
+  </div>
   <div id="menu-overlay" class="menu-overlay" data-weather="night" data-screen="home">
     <canvas id="garage-canvas" class="garage-canvas" aria-label="3D garaj: sürükleyerek aracı döndür, kaydırarak yaklaş; oklarla yandaki araca yürü"></canvas>
 

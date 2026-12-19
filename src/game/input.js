@@ -11,6 +11,10 @@ export class InputController {
       if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) {
         return;
       }
+      if (g.startingDrive) {
+        if (e.code === 'Escape') g.cancelDriveStart();
+        return;
+      }
       if (e.repeat) return;
       const code = e.code;
 

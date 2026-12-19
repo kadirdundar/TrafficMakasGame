@@ -15,17 +15,52 @@ export class PassTimings {
     this.gl = gl;
     this.ext = gl.getExtension('EXT_disjoint_timer_query_webgl2');
     this.pending = [];
-    this.cpu = { world: [], main: [], mirror: [], readback: [] };
+    this.cpu = { world: [], traffic: [], main: [], mirror: [] };
     this.gpu = { main: [], mirror: [] };
     this.frames = 0;
+    this.previous = {};
+    this.slowest = [];
     this.discarded = 0;
   }
 
   startFrame() {
     this.world = 0;
+    this.traffic = 0;
+    this.mirrorMs = 0;
     // Odd stride samples both mirror and non-mirror frames.
     this.sample = !!this.ext && this.frames++ % 11 === 0;
     if (this.sample) this.poll();
+  }
+
+  // The interval ending now belongs to the PREVIOUS submission. Unaccounted
+  // time includes pacing, scheduling and async tasks and is not a GPU timer.
+  recordFrame(sec, interval, work, zone, cars, info) {
+    this.cpu.traffic.push(this.traffic);
+    const prev = this.previous;
+    if (prev.valid && interval > .0334 && (this.slowest.length < 8 || interval * 1000 > this.slowest[7].frameMs)) {
+      const round = x => Math.round(x * 10) / 10;
+      this.slowest.push({
+        atSec: round(prev.sec), zone: prev.zone, cars: prev.cars,
+        calls: prev.calls, triangles: prev.triangles, frameMs: round(interval * 1000),
+        workMs: round(prev.work), mainMs: round(prev.main), mirrorMs: round(prev.mirror),
+        worldMs: round(prev.world), trafficMs: round(prev.traffic),
+        otherMs: round(Math.max(0, prev.work - prev.main - prev.mirror - prev.world - prev.traffic)),
+        outsideMs: round(Math.max(0, interval * 1000 - prev.work)),
+      });
+      this.slowest.sort((a, b) => b.frameMs - a.frameMs);
+      if (this.slowest.length > 8) this.slowest.pop();
+    }
+    prev.valid = true;
+    prev.sec = sec;
+    prev.zone = zone;
+    prev.cars = cars;
+    prev.calls = info.calls;
+    prev.triangles = info.triangles;
+    prev.work = work;
+    prev.main = this.cpu.main.at(-1) ?? 0;
+    prev.mirror = this.mirrorMs;
+    prev.world = this.world;
+    prev.traffic = this.traffic;
   }
 
   begin(pass) {

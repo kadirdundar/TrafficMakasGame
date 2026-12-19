@@ -31,15 +31,16 @@ const eye = new THREE.Vector3(P[0],P[1],P[2]);
 const { loadCockpit3D } = await import('/src/cockpit3d.js');
 const { CarCockpit } = await import('/src/cockpit.js');
 const painter = Object.create(CarCockpit.prototype); painter.carType = car; painter.ambientKey = 'cyan';
-painter._screenState = { speedKmh: 128, rpm: 4300, gear: 6, highBeam: false, odometerKm: 1428.4 };
-const ck = await loadCockpit3D({ carType: car, eyeAnchor: new THREE.Vector3(...presets[0].slice(0,3)), mirrorTexture: rt.texture, paintScreen: (n,ctx,w,h)=>painter.paint3DScreen(n,ctx,w,h) });
+painter.speedoMaxKmh = 260; painter.redlineRpm = 6500;
+const screenState = { redline: painter.redlineRpm, speedKmh: 128, rpm: 4300, gear: 6, highBeam: false, odometerKm: 1428.4 };
+const ck = await loadCockpit3D({ carType: car, eyeAnchor: new THREE.Vector3(...presets[0].slice(0,3)), mirrorTexture: rt.texture, paintScreen: painter.paint3DScreen.bind(painter) });
 scene.add(ck.group);
 const cam = new THREE.PerspectiveCamera(+(q.get('fov')||P[3]), W/H, 0.01, 1000);
 cam.position.copy(eye);
 if (q.get('ext')) { const [x,y,z]=q.get('ext').split(',').map(Number); cam.position.set(x,y,z); const [a,b,c]=(q.get('look')||'0,1.1,-0.5').split(',').map(Number); cam.lookAt(a,b,c); }
 else cam.setViewOffset(W,H,0,Math.round(H*P[4]),W,H);
 cam.updateProjectionMatrix(); cam.updateMatrixWorld(true);
-ck.update({ steerAngle: +(q.get('steer')||0), night, aspect: W/H });
+ck.update({ screenState, speedoMax: painter.speedoMaxKmh, steerAngle: +(q.get('steer')||0), night, aspect: W/H });
 if (q.get('hl')) { ck.group.traverse(o => { if (o.isMesh && o.name.toLowerCase().includes(q.get('hl').toLowerCase())) o.material = new THREE.MeshBasicMaterial({color:0xff00ff, side:THREE.DoubleSide}); }); }
 // Rear view for the mirrors, like the game's mirror pass (cockpit hidden)
 const mcam = new THREE.PerspectiveCamera(60, 2, 0.1, 400); mcam.position.set(0, 1.2, 0.4); mcam.lookAt(0, 1.0, 20);

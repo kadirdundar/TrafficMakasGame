@@ -111,6 +111,7 @@ export default {
       // The tall MBUX touchscreen on the console (w206_screen, a single flat quad); the screen
       // quad sits 2 mm in front of it (createScreen)
       center: {
+        refresh: 'center',
         tl: [-0.0995, 0.9291, -0.4129],
         tr: [0.1193, 0.9292, -0.4015],
         bl: [-0.1073, 0.7387, -0.2637],

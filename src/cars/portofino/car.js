@@ -90,6 +90,7 @@ export default {
       // front-most edges; ray-measured with the wheel hidden. It reaches up to 0.93 so it covers
       // the model's own static dial inside the carbon ring (the wheel rim hides the top edge)
       cluster: {
+        refresh: 'radioCluster',
         tl: [-0.547, 0.93, -0.3372],
         tr: [-0.195, 0.93, -0.3372],
         bl: [-0.547, 0.812, -0.319],
@@ -101,6 +102,7 @@ export default {
       // The dash touchscreen: the glass triangles of the cabin atlas (u > 0.95) on its plane,
       // 3 mm in front
       center: {
+        refresh: 'center',
         tl: [-0.138, 0.803, -0.179],
         tr: [0.168, 0.807, -0.164],
         bl: [-0.138, 0.679, -0.148],

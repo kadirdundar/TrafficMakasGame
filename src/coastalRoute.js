@@ -259,9 +259,11 @@ export function createHorizon(keep, enhanced) {
   mesh.position.y = (69 - 48) * 2;
   mesh.renderOrder = 100;
   const row = (key) => key === 'day' ? 2 / 3 : key === 'sunset' ? 1 / 3 : 0;
+  // Night shares the panorama with rain. Tint only the backdrop, leaving road lighting intact.
+  const brightness = (key) => key === 'night' ? 0.32 : key === 'rain' ? 0.46 : 1;
   mesh.setSky = (a, b = a, t = 0) => {
     rows.value.set(row(a), row(b), t, THREE.MathUtils.lerp(+(a === 'rain'), +(b === 'rain'), t));
-    mat.color.setScalar(THREE.MathUtils.lerp(a === 'rain' ? 0.46 : 1, b === 'rain' ? 0.46 : 1, t));
+    mat.color.setScalar(THREE.MathUtils.lerp(brightness(a), brightness(b), t));
   };
   return mesh;
 }

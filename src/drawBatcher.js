@@ -76,14 +76,27 @@ export class DrawBatcher {
     this.dirty = false;
     this.pending = true;
     this.frames = 0;
-    this._color = new THREE.Color();
+    this.watched = [];
+    this.active = [];
+    this.next = [];
+    this.pass = 0;
+    this.projection = new THREE.Matrix4();
+    this.mainView = new THREE.Frustum();
+    this.extraView = new THREE.Frustum();
+    this.visitVisible = mesh => {
+      if (!mesh.isMesh) return;
+      const p = this.proxies.get(mesh);
+      if (!p?.batch || p.seen === this.pass) return;
+      p.seen = this.pass;
+      this.next.push(p);
+    };
 
     // Runs right before each view is drawn, when every matrixWorld is up to date; the mirror,
     // the main view and the replay camera then draw the same batches
     const previous = scene.onBeforeRender;
     scene.onBeforeRender = (...args) => {
       previous?.apply(scene, args);
-      if (this.pending) this.update();
+      if (this.pending) this.update(args[2]);
     };
   }
 
@@ -95,7 +108,8 @@ export class DrawBatcher {
   }
 
   // Call once per frame, before anything is drawn
-  frame() {
+  frame(mainCamera = null) {
+    this.mainCamera = mainCamera;
     this.pending = true;
   }
 
@@ -112,6 +126,7 @@ export class DrawBatcher {
       this.clearBatches();
       for (const p of this.proxies.values()) p.mesh.layers.mask = p.layerMask;
       this.proxies.clear();
+      this.watched.length = 0;
     }
     this.frames = 0;
   }
@@ -134,7 +149,7 @@ export class DrawBatcher {
     };
   }
 
-  update() {
+  update(camera) {
     this.pending = false;
     if (!this.enabled) return;
     if (this.frames-- <= 0) {
@@ -145,37 +160,54 @@ export class DrawBatcher {
 
     for (const batch of this.batches) batch.visibleCount = 0;
 
-    for (const p of this.proxies.values()) {
+    // Walk only live branches. Retire last frame's disappearing instances
+    // once, without polling every mesh in inactive road zones and parked cars.
+    this.pass++;
+    for (const root of this.watched) {
+      let parent = root.parent;
+      while (parent && parent !== this.scene && parent.visible) parent = parent.parent;
+      if (parent === this.scene) root.traverseVisible(this.visitVisible);
+    }
+    for (const p of this.active) {
+      if (p.seen !== this.pass && !p.batch.instanced) {
+        p.visible = false;
+        p.batch.mesh.setVisibleAt(p.id, false);
+      }
+    }
+    const previous = this.active;
+    this.active = this.next;
+    this.next = previous;
+    previous.length = 0;
+
+    // InstancedMesh has no per-instance culling. When the mirror renders
+    // first, retain the union of both views for the shared instance buffer.
+    const main = camera && (this.mainCamera || camera);
+    const extra = camera && camera !== main ? camera : null;
+    if (main) this.mainView.setFromProjectionMatrix(this.projection.multiplyMatrices(main.projectionMatrix, main.matrixWorldInverse));
+    if (extra) this.extraView.setFromProjectionMatrix(this.projection.multiplyMatrices(extra.projectionMatrix, extra.matrixWorldInverse));
+
+    for (const p of this.active) {
       const batch = p.batch;
-      if (!batch) continue;
       const mesh = p.mesh;
       if (mesh.material !== p.material) {
         this.exclude(p);
         continue;
       }
-      // Skip the tint, geometry and matrix work for hidden scenery and
-      // inactive LODs. Reconcile all three when a part becomes visible again.
-      let visible = true;
-      for (let o = mesh; o !== this.scene; o = o.parent) {
-        if (!o || !o.visible) {
-          visible = false;
-          break;
-        }
-      }
       if (batch.instanced) {
-        if (!visible) continue;
         if (mesh.geometry !== p.geometry) {
           this.exclude(p);
           continue;
         }
+        if (main && mesh.frustumCulled &&
+            !((p.layerMask & main.layers.mask) && this.mainView.intersectsObject(mesh)) &&
+            !(extra && (p.layerMask & extra.layers.mask) && this.extraView.intersectsObject(mesh))) continue;
         batch.mesh.setMatrixAt(batch.visibleCount++, mesh.matrixWorld);
         continue;
       }
-      if (visible !== p.visible) {
-        p.visible = visible;
-        batch.mesh.setVisibleAt(p.id, visible);
+      if (!p.visible) {
+        p.visible = true;
+        batch.mesh.setVisibleAt(p.id, true);
       }
-      if (!visible) continue;
       if (mesh.geometry !== p.geometry) {
         const id = batch.geometryIds.get(mesh.geometry);
         if (id === undefined) {
@@ -216,7 +248,7 @@ export class DrawBatcher {
   // update() to deal with.
   syncGeometries() {
     if (!this.enabled) return;
-    for (const p of this.proxies.values()) {
+    for (const p of this.active) {
       if (!p.visible || !p.batch || p.batch.instanced || p.mesh.geometry === p.geometry) continue;
       const id = p.batch.geometryIds.get(p.mesh.geometry);
       if (id === undefined) continue;
@@ -247,7 +279,14 @@ export class DrawBatcher {
         this.dirty = true;
       }
     };
-    for (const roots of this.roots) for (const root of roots()) root?.traverse(visit);
+    this.watched.length = 0;
+    for (const roots of this.roots) {
+      for (const root of roots()) {
+        if (!root) continue;
+        this.watched.push(root);
+        root.traverse(visit);
+      }
+    }
     for (const p of this.proxies.values()) {
       if (p.generation === generation) continue;
       const mesh = p.mesh;
@@ -259,6 +298,7 @@ export class DrawBatcher {
 
   // The mesh draws itself from now on
   exclude(p) {
+    p.visible = false;
     p.mesh.layers.mask = p.layerMask;
     if (p.batch && !p.batch.instanced) p.batch.mesh.setVisibleAt(p.id, false);
     this.proxies.delete(p.mesh);
@@ -266,6 +306,7 @@ export class DrawBatcher {
   }
 
   clearBatches() {
+    this.active.length = this.next.length = 0;
     for (const batch of this.batches) {
       this.scene.remove(batch.mesh);
       batch.mesh.dispose();
@@ -364,7 +405,8 @@ export class DrawBatcher {
       for (const p of group) {
         p.id = mesh.addInstance(batch.geometryIds.get(p.geometry));
         p.batch = batch;
-        p.visible = true;
+        p.visible = false;
+        mesh.setVisibleAt(p.id, false);
         p.mesh.layers.mask = 0; // drawn by the batch from here on
         if (p.tint) {
           p.color = p.mesh.material.color.clone();

@@ -80,3 +80,25 @@ test('skip warmup and background intervals, clean up queries when rearmed', () =
   p.arm();
   assert.equal(gl.deleted.length, 1);
 });
+
+test('hitch trace uses the preceding frame and keeps only the eight longest gaps', () => {
+  const t = new PassTimings({ getExtension: () => null });
+  const render = { calls: 51, triangles: 40000 };
+  t.startFrame();
+  t.traffic = 3;
+  t.world = 1;
+  t.mirrorMs = 4;
+  t.cpu.main.push(12);
+  t.recordFrame(4, .016, 22, 'coast', 9, render);
+  t.startFrame();
+  t.cpu.main.push(1);
+  t.recordFrame(4.06, .060, 2, 'bridge', 11, render);
+  assert.deepEqual(t.slowest[0], {
+    atSec: 4, zone: 'coast', cars: 9, calls: 51, triangles: 40000,
+    frameMs: 60, workMs: 22, mainMs: 12, mirrorMs: 4, trafficMs: 3, worldMs: 1,
+    otherMs: 2, outsideMs: 38,
+  });
+  for (let i = 0; i < 10; i++) t.recordFrame(5 + i, (40 + i) / 1000, 2, 'bridge', 11, render);
+  assert.deepEqual(t.slowest.map(s => s.frameMs), [60, 49, 48, 47, 46, 45, 44, 43]);
+  assert.equal(t.slowest[1].mirrorMs, 0);
+});

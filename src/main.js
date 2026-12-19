@@ -315,7 +315,6 @@ class OtobanMakasGame {
 
     // Add camera to cockpit group so it moves laterally with the car
     this.cockpit.group.add(this.camera);
-    this.cockpit.camera = this.camera;
     // The view chosen last time (a seat position in the cabin or the chase camera)
     const savedCamera = Number(localStorage.getItem('otoban_camera'));
     this.applyCameraPreset(savedCamera > 0 && savedCamera < CAMERA_PRESETS.length ? savedCamera : 0);
@@ -423,7 +422,7 @@ class OtobanMakasGame {
         density: this.traffic.densityMode,
         trafficQuality: this.traffic.quality,
         camera: CAMERA_PRESETS[this.cameraPresetIndex].name,
-        cockpit: this.cockpit.is3D ? '3D' : '2D',
+        cockpit: this.cockpit.is3D ? '3D' : 'Yok',
         power: this.powerMode,
         graphics: this.enhanced ? 'coast' : 'classic',
         adaptive: this.resolution.enabled,
@@ -471,7 +470,6 @@ class OtobanMakasGame {
   applyCameraPreset(index) {
     this.cameraPresetIndex = index % CAMERA_PRESETS.length;
     const preset = CAMERA_PRESETS[this.cameraPresetIndex];
-    this.cockpit.setViewPreset(this.cameraPresetIndex);
     this.camera.position.copy(preset.offset);
     this.camera.fov = preset.baseFov;
     this.updateCameraProjection();
@@ -517,13 +515,17 @@ class OtobanMakasGame {
     return (preset.chase ? CAMERA_PRESETS[0] : preset).offset;
   }
 
-  // The 3D interior is the only cockpit. While its model downloads (or if every attempt
-  // fails) the photo cockpit stays on screen as a fallback so the game remains playable.
+  // Preload the selected interior while the garage is on screen.
   async loadCockpit3D(attempt = 1) {
-    const applied = await this.cockpit.setMode('3d', this.cabinEyeAnchor(), this.selectedCar);
-    if (applied === '3d') this.warmCoveredRoad(); // the cabin's textures and shaders too
-    if (applied !== '3d' && attempt < 3) {
-      setTimeout(() => this.loadCockpit3D(attempt + 1), attempt * 2000);
+    const car = this.selectedCar;
+    await this.cockpit.setCarType(car, this.cabinEyeAnchor());
+    if (car !== this.selectedCar) return;
+    if (this.cockpit.is3D) {
+      if (this.paused) this.warmCoveredRoad();
+    } else if (attempt < 3) {
+      setTimeout(() => {
+        if (car === this.selectedCar && !this.cockpit.is3D) this.loadCockpit3D(attempt + 1);
+      }, attempt * 2000);
     }
   }
 
@@ -567,14 +569,15 @@ class OtobanMakasGame {
 
   // Leaves every overlay and drives: a new drive, a resume, or an online match starting
   beginDrive() {
+    this.cancelDriveStart();
     if (this.replay?.active) this.menuUI.closeDroneReplay({ reopenMenu: false });
     if (!this.canDriveSelectedCar()) {
       // An online match starting while a car not bought yet is selected: drive the first one that is
       this.setCar((CAR_LIST.find((car) => this.profile.owns(car)) ?? CAR_LIST[0]).id);
     }
-    // Downloads held back for the turntable car start now, and the selected car's interior too
+    // Resuming with a different vehicle and joining a match can bypass the home cards.
+    if (!this.cabinReady()) return this.waitForDrive(() => this.beginDrive());
     this.openGarageGate();
-    this.cockpit.setCarType(this.selectedCar, this.cabinEyeAnchor());
     this.menuUI.cancelCountdown();
     this.menuUI.closeSettings();
     this.menuUI.closeControlPicker();
@@ -585,8 +588,7 @@ class OtobanMakasGame {
     this.sound.init();
     this.sound.setRainAmbience(this.world.weatherKey === 'rain');
     const warmStart = performance.now();
-    const prepared = this.preparedRoad === this.world.roadMode &&
-      this.preparedCabin === this.cockpit.interior3d && this.preparedWeather === this.world.weatherKey;
+    const prepared = this.roadPrepared();
     if (!prepared) this.warmShaders();
     if (this.perfProbe.state === 'armed') {
       this.perfProbe.startup = { prepared, syncWarmMs: Math.round(performance.now() - warmStart) };
@@ -710,6 +712,7 @@ class OtobanMakasGame {
   // Home: a mode card. A new drive on that road (one in progress ends); touch screens first
   // pick how to steer, once.
   startFromHome(road) {
+    if (this.startingDrive) return;
     if (!this.canDriveSelectedCar()) {
       this.setScreen('garage');
       this.garageUI.flashLocked();
@@ -724,8 +727,87 @@ class OtobanMakasGame {
     const nameInput = document.getElementById('mp-player-name');
     if (nameInput?.value) this.multiplayer.setPlayerName(nameInput.value);
     this.setRoadMode(road, { remember: true });
-    this.resetRun();
-    this.beginDrive();
+    this.startFreshDrive();
+  }
+
+  roadPrepared() {
+    return this.preparedRoad === this.world.roadMode &&
+      this.preparedCabin === this.cockpit.interior3d && this.preparedWeather === this.world.weatherKey;
+  }
+
+  cabinReady() {
+    return this.cockpit.is3D && this.cockpit.currentInteriorCar === this.selectedCar;
+  }
+
+  cancelDriveStart() {
+    if (!this.startingDrive) return;
+    cancelAnimationFrame(this.startingDrive.frame);
+    this.startingDrive = null;
+    document.getElementById('drive-loading').classList.add('hidden');
+    this.showroom?.setActive(this.uiState === 'menu' && !this.portraitPhone?.matches);
+  }
+
+  startFreshDrive() {
+    if (this.startingDrive) return;
+    const launch = () => {
+      this.resetRun();
+      this.beginDrive();
+    };
+    if (this.multiplayer.connected) return launch();
+    if (this.world.weatherKey !== this.chosenWeather || this.world.lightTarget) {
+      this.menuUI.syncWeatherUI(this.world.applyWeather(this.chosenWeather));
+    }
+    this.waitForDrive(launch);
+  }
+
+  waitForDrive(launch) {
+    if (this.startingDrive) return;
+    const prepared = () => this.roadPrepared() && !this.coveredRenderDue &&
+      (this.traffic.quality === 'performance' || !this.traffic.modelsPending);
+    if (this.cabinReady() && prepared()) return launch();
+
+    this.sound.init();
+    this.openGarageGate();
+    this.showroom?.setActive(false);
+    const cover = document.getElementById('drive-loading');
+    const status = document.getElementById('drive-loading-status');
+    const retry = document.getElementById('drive-retry');
+    cover.classList.remove('hidden');
+    const start = this.startingDrive = {};
+    const attempt = () => {
+      if (this.startingDrive !== start) return;
+      cancelAnimationFrame(start.frame);
+      retry.hidden = true;
+      cover.classList.remove('failed');
+      status.textContent = 'Yükleniyor…';
+      const now = performance.now();
+      // Only optional traffic and shader work may time out. The selected
+      // cabin must exist before resetting the run, timer or accepting input.
+      this.cockpit.setCarType(this.selectedCar, this.cabinEyeAnchor()).then(() => {
+        if (this.startingDrive === start && this.cabinReady() && !this.roadPrepared()) this.warmCoveredRoad();
+      });
+      const check = () => {
+        if (this.startingDrive !== start) return;
+        if (document.hidden || this.portraitPhone?.matches) return this.cancelDriveStart();
+        const elapsed = performance.now() - now;
+        if (this.cabinReady() && (prepared() || elapsed >= 1800)) {
+          this.startingDrive = null;
+          this.revealAfterRender = true;
+          launch();
+          return;
+        }
+        if (elapsed >= 15000 && retry.hidden) {
+          status.textContent = 'Kokpit henüz yüklenemedi.';
+          cover.classList.add('failed');
+          retry.hidden = false;
+        }
+        start.frame = requestAnimationFrame(check);
+      };
+      start.frame = requestAnimationFrame(check);
+    };
+    retry.onclick = attempt;
+    document.getElementById('drive-cancel').onclick = () => this.cancelDriveStart();
+    attempt();
   }
 
   // A new drive: score, damage, trip and coins from zero, the car at a standstill on its start line
@@ -914,9 +996,10 @@ class OtobanMakasGame {
     }
     this.renderer.info.reset();
     this.carShadows.frame();
-    this.drawBatcher.frame();
+    this.drawBatcher.frame(this.replay?.active ? this.replay.droneCamera : this.camera);
     updateShadowSun(this);
 
+    if (this.paused && this.perfProbe.timings) this.perfProbe.timings.previous.valid = false;
     const timings = this.paused ? undefined : this.perfProbe.beginFrame(frameSec);
     if (!this.paused && this.multiplayer.connected) {
       // Online everyone shares the host's clock: a hitch frame (notification, GC, ...) is caught up
@@ -1014,6 +1097,10 @@ class OtobanMakasGame {
     const mainStart = timings ? performance.now() : 0;
     timings?.begin('main');
     renderMainView(this.renderer, this.scene, this.camera, mirrorDrawn);
+    if (this.revealAfterRender) {
+      this.revealAfterRender = false;
+      document.getElementById('drive-loading').classList.add('hidden');
+    }
     if (timings) {
       timings.end();
       timings.cpu.main.push(performance.now() - mainStart);
