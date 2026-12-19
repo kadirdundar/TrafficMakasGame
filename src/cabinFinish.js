@@ -235,3 +235,23 @@ export function patchCabinMaterial(material, { occlusion = null, grain = null } 
   };
   material.customProgramCacheKey = () => `cabin${occlusion ? '-occlusion' : ''}${grain ? '-grain' : ''}`;
 }
+
+// Blender-baked cabins retain the original texture slots. Tune the specular
+// response once after the per-car overrides; leave screens and body paint alone.
+export function finishBakedTrim(material) {
+  const name = material.name.toLowerCase();
+  if (/mirror|gauge|screen|display|emiss|glass|led|badge|paint|belt|symbol/.test(name)) return;
+  if (/chrome|silver|metallic|satin|graytrim/.test(name)) {
+    material.roughness = 0.31;
+    material.metalness = 0.68;
+  } else if (/leather|steering|a8texture(3|5|7|10)$|interior|salon|dashboard|airbag/.test(name)) {
+    material.roughness = name.includes('dashboard') ? 0.62 : 0.49;
+    material.metalness = 0.025;
+  } else if (/gloss|shiny|carbon/.test(name)) {
+    material.roughness = 0.21;
+    material.metalness = 0.41;
+  } else if (/plastic|plast|matte/.test(name)) {
+    material.roughness = 0.72;
+    material.metalness = 0.03;
+  }
+}

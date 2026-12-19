@@ -1164,6 +1164,7 @@ export function createModelGeometry(parts, info) {
   out.head = lamp(parts.head);
   out.tail = lamp(parts.tail);
   finishLights(out);
+  tintTailLenses(out.lamps, out.tail, info.lens?.[0]);
 
   // The same car in a quarter of the triangles, for when it is far away (`<part>_far` in the
   // file, see tools/convert-traffic.mjs).
@@ -1180,8 +1181,26 @@ export function createModelGeometry(parts, info) {
         [c.tail, c.brake].map((tailHex) => painted([[far.head, c.head], [far.tail, tailHex]]))
       ),
     };
+    tintTailLenses(out.far.lamps, far.tail, info.lens?.[1]);
   }
   return out;
+}
+
+// painted() merges headlights first, then tail lights. Modulate only the latter
+// once at load time. Full brake brightness and old GLBs without a bake stay intact.
+function tintTailLenses(lamps, tail, encoded) {
+  if (!encoded) return;
+  const light = atob(encoded);
+  if (light.length !== tail.attributes.position.count) return;
+  for (const [night, states] of lamps.entries()) {
+    const color = states[0].attributes.color;
+    const offset = color.count - light.length;
+    for (let i = 0; i < light.length; i++) {
+      const k = offset + i;
+      const gain = 1 + (light.charCodeAt(i) / 128 - 1) * (night ? 0.34 : 1);
+      color.setXYZ(k, Math.min(1, color.getX(k) * gain), color.getY(k) * gain, color.getZ(k) * gain);
+    }
+  }
 }
 
 // One copy of the lamps per light state, [night][braking], and of the glows per [braking]:

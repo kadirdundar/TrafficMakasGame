@@ -1,3 +1,4 @@
+import { stampTrees, replacePixels } from './bakedSurfaces.js';
 import { skipHiddenTransforms } from './visibleTransforms.js';
 import {
   ROUTE_LENGTH, BRIDGE_START, BRIDGE_END, TOWER_INSET, TUNNEL_START, TUNNEL_END,
@@ -1568,7 +1569,8 @@ export class HighwayWorld {
       return;
     }
 
-    drawAsphalt(ctx);
+    if (this.bakedRoad) ctx.drawImage(this.bakedRoad, 0, 0);
+    else drawAsphalt(ctx);
     const centers = mode === 'twoway' ? [-1.8, 1.8] : LANE_CENTERS;
     drawWheelPaths(ctx, ROAD_HALF_WIDTHS[mode] + 0.8, centers);
 
@@ -1582,6 +1584,23 @@ export class HighwayWorld {
       ctx.fillRect(px(ROAD_HALF_WIDTHS.twoway), 0, 1024, 1024);
     }
     // Highway and two-way markings are separate strips (buildLaneMarkings).
+  }
+
+  // Reuse all existing GPU textures. Only the road and tree strip are needed
+  // again on a layout change. The circuit has its own kerbs and painted surface.
+  installSurfaces({ road, barrier, trees }) {
+    this.bakedRoad = road;
+    this.bakedTrees = trees;
+    if (road && this.roadMode !== 'track') {
+      this.drawRoadMarkings(this.roadTexture.image.getContext('2d'), this.roadMode);
+      this.roadTexture.needsUpdate = true;
+    }
+    if (barrier) replacePixels(this.barrierMap, barrier);
+    if (trees && this.treeAtlas) {
+      const canvas = this.treeAtlas.image;
+      stampTrees(canvas.getContext('2d'), trees, canvas.height - 96);
+      this.treeAtlas.needsUpdate = true;
+    }
   }
 
   createRoadCanvasTexture() {
@@ -1900,6 +1919,10 @@ export class HighwayWorld {
     const includeCity = this.roadMode === 'highway';
     const gantryAtlas = createRoadsideAtlas(signTexts, includeCity);
     keep(gantryAtlas.tex);
+    this.treeAtlas = includeCity ? gantryAtlas.tex : null;
+    if (this.treeAtlas && this.bakedTrees) {
+      stampTrees(this.treeAtlas.image.getContext('2d'), this.bakedTrees, gantryAtlas.height - 96);
+    }
     const gantrySignMat = keep(new THREE.MeshBasicMaterial({ map: gantryAtlas.tex }));
 
     this.cityNight = { value: this.nightLevel };

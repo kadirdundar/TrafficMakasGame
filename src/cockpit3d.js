@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { cacheVehicleParts } from './vehicleTransforms.js';
 import { gltfLoader } from './gltfLoader.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { applyFinish, patchCabinMaterial, resolveFinish } from './cabinFinish.js';
+import { applyFinish, finishBakedTrim, patchCabinMaterial, resolveFinish } from './cabinFinish.js';
 import { applyAtlasPatch, applyPieceMaterial } from './cockpitDecals.js';
 import { getCar } from './cars/index.js';
 import { createWindscreenRain } from './windscreenRain.js';
@@ -367,6 +367,7 @@ export async function loadCockpit3D({ carType, eyeAnchor, mirrorTexture, paintSc
       finished.set(o.material, finish ? applyFinish(o.material, finish) : null);
       patchCabinMaterial(o.material, { occlusion, grain: finished.get(o.material) });
     }
+    if (o.geometry.attributes.color) finishBakedTrim(o.material);
     if (o.material.map) {
       o.material.emissive.set(0xffffff);
       o.material.emissiveMap = o.material.map;

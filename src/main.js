@@ -3,6 +3,7 @@ import { roadWarmup, compileGroup } from './roadWarmup.js';
 import { renderMainView } from './vehicleTransforms.js';
 import { SoundEngine } from './audio.js';
 import { CarCockpit, AMBIENT_COLORS } from './cockpit.js';
+import { loadSurfaces, replacePixels } from './bakedSurfaces.js';
 import { CarShadows } from './carShadows.js';
 import { DrawBatcher } from './drawBatcher.js';
 import { LUXURY_SPEC } from './vehicleModels.js';
@@ -115,6 +116,7 @@ class OtobanMakasGame {
     this.compareGraphics = graphics.has('ab');
     this.enhanced = !graphics.has('classic');
     this.resolution = new DriveResolution(graphics.has('adaptive'));
+    const surfaces = loadSurfaces();
     this.world = new HighwayWorld(this.scene, this.enhanced);
     this.cockpit = new CarCockpit(this.renderer);
     this.scene.add(this.cockpit.group);
@@ -312,6 +314,11 @@ class OtobanMakasGame {
     // behind the menu is drawn once: its shaders compiled and its textures uploaded there, so
     // the first frame of a drive does not stall on them
     this.garageFirst.then(() => this.warmCoveredRoad());
+    surfaces.then(images => {
+      // A slow network must not cause a texture upload in the middle of a run.
+      this.pendingSurfaces = images;
+      if (this.paused && !this.replay.active) this.applyPendingSurfaces();
+    });
 
     // Add camera to cockpit group so it moves laterally with the car
     this.cockpit.group.add(this.camera);
@@ -570,6 +577,7 @@ class OtobanMakasGame {
   // Leaves every overlay and drives: a new drive, a resume, or an online match starting
   beginDrive() {
     this.cancelDriveStart();
+    this.applyPendingSurfaces();
     if (this.replay?.active) this.menuUI.closeDroneReplay({ reopenMenu: false });
     if (!this.canDriveSelectedCar()) {
       // An online match starting while a car not bought yet is selected: drive the first one that is
@@ -638,6 +646,15 @@ class OtobanMakasGame {
     }
   }
 
+  applyPendingSurfaces() {
+    if (!this.pendingSurfaces) return;
+    this.world.installSurfaces(this.pendingSurfaces);
+    const { contact } = this.pendingSurfaces;
+    if (contact) replacePixels(this.carShadows.contact.material.map, contact);
+    this.pendingSurfaces = null;
+    if (this.roadPrepared()) this.coveredRenderDue = true;
+  }
+
   async warmCoveredRoadNow(revision) {
     const nextFrame = () => new Promise(resolve => requestAnimationFrame(resolve));
     const road = this.world.roadMode;
@@ -646,6 +663,7 @@ class OtobanMakasGame {
     const current = () => this.paused && this.warmRevision === revision &&
       road === this.world.roadMode && weather === this.world.weatherKey && cabin === this.cockpit.interior3d;
     if (!current()) return;
+    this.applyPendingSurfaces();
     this.drawBatcher.update();
     const { main, mirror, materials } = this.roadPrograms();
     const textures = new Set();
