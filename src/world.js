@@ -12,6 +12,9 @@ export const MIRROR_SKIP_LAYER = 1;
 
 // Emissive strength of the road at preset.lampPool = 1 (the street lamps' even glow on the asphalt)
 const LAMP_GLOW = 1.0;
+// Colour of the lamp heads when lit (a soft, slightly dimmed warm white) and by day
+const LAMP_LIT = 0xd8c39a;
+const LAMP_OFF = 0x64748b;
 // Day/night fade: reflection steps from one weather's environment to the next (setBlendEnvironment)
 const BLEND_STEPS = 5;
 
@@ -843,35 +846,28 @@ function createTrackBridgeBannerAtlas() {
   return { tex, rowCount, height: canvas.height };
 }
 
+// A muted grey-green panel without the red route badge: it reads, but doesn't pull the eye
+// (and at night it lights up only half as bright, see shadeCity)
 function drawHighwayGantryCanvas(ctx, textMain, textSub) {
-  ctx.fillStyle = '#046a38'; // Official Highway Green
+  ctx.fillStyle = '#2c4a3d';
   ctx.fillRect(0, 0, 1024, 256);
 
-  ctx.strokeStyle = '#ffffff';
+  ctx.strokeStyle = '#9fb0a7';
   ctx.lineWidth = 10;
   ctx.strokeRect(14, 14, 1024 - 28, 256 - 28);
 
-  // O-4 Highway Shield Badge
-  ctx.fillStyle = '#e11d48';
-  ctx.fillRect(48, 46, 130, 64);
-  ctx.fillStyle = '#ffffff';
-  ctx.font = '900 40px system-ui, sans-serif';
   ctx.textAlign = 'center';
-  ctx.fillText('O-4', 113, 92);
-
+  ctx.fillStyle = '#d9dfdb';
   ctx.font = '900 54px system-ui, sans-serif';
   ctx.fillText(textMain, 540, 106);
 
-  ctx.fillStyle = '#fde047';
+  ctx.fillStyle = '#aeb8b2';
   ctx.font = '800 36px system-ui, sans-serif';
   ctx.fillText(textSub, 540, 174);
 
   // Downward lane arrows
-  for (let i = 0; i < 4; i++) {
-    const ax = 200 + i * 225;
-    ctx.fillStyle = '#ffffff';
-    ctx.fillText('↓', ax, 228);
-  }
+  ctx.fillStyle = '#9fb0a7';
+  for (let i = 0; i < 4; i++) ctx.fillText('↓', 200 + i * 225, 228);
 }
 
 // Pack the city into the bottom quarter of the existing 1024 x 768 sign atlas.
@@ -897,9 +893,10 @@ function drawFacade(ctx, style) {
       const x = 11 + col * pitch;
       const w = pitch - (glass ? 2 : 7);
       const h = glass ? 13 : 10;
-      // Stable occupancy when the road is rebuilt. Only lit rooms use warm colours.
+      // Stable occupancy when the road is rebuilt. Only lit rooms use warm colours, and
+      // few are lit (about 1 in 20), so the facades stay quiet at night.
       const key = (style + 1) * 103 + floor * 23 + col * 7;
-      const lit = (key * key + 17 * key + style) % 41 < 7;
+      const lit = (key * key + 17 * key + style) % 41 < 2;
       ctx.fillStyle = lit ? (key % 2 ? '#f8c77f' : '#c99666') : ['#26384b', '#445973', '#243143'][key % 3];
       ctx.fillRect(x, y, w, h);
       ctx.fillStyle = 'rgba(13,23,34,0.55)';
@@ -968,9 +965,12 @@ function shadeCity(material, atlas, night) {
       } else if (vMapUv.y < ${(1 / atlas.rowCount).toFixed(7)}) {
         vec3 facade = diffuseColor.rgb;
         float lamp = clamp((facade.r - facade.b) * 1.7, 0.0, 1.0);
-        vec3 dark = facade * vec3(0.033, 0.052, 0.088) + lamp * vec3(0.39, 0.22, 0.096);
+        vec3 dark = facade * vec3(0.033, 0.052, 0.088) + lamp * vec3(0.137, 0.077, 0.034);
         vec3 day = mix(facade * 0.69, vec3(0.085, 0.136, 0.19), lamp);
         diffuseColor.rgb = mix(day, dark, cityNight);
+      } else {
+        // Overhead signs: half as bright at night
+        diffuseColor.rgb *= mix(1.0, 0.5, cityNight);
       }`
     );
   };
@@ -1852,10 +1852,11 @@ export class HighwayWorld {
     };
     const half = this.roadHalfWidth;
     const twoWay = this.roadMode === 'twoway';
+    // Matte grey: a shinier metal mirrors the sky and shows the poles bright blue by day
     const poleMat = keep(new THREE.MeshStandardMaterial({
-      color: 0x475569,
-      roughness: 0.4,
-      metalness: 0.75,
+      color: 0x4a4f55,
+      roughness: 0.7,
+      metalness: 0.3,
     }));
 
     const lampGlowMat = keep(new THREE.MeshBasicMaterial({
@@ -1863,7 +1864,8 @@ export class HighwayWorld {
     }));
     this.lampFixtures.push(lampGlowMat);
 
-    const reflectorMat = keep(new THREE.MeshBasicMaterial({ vertexColors: true }));
+    // The barrier reflectors' red and white, dimmed: still a guide line, not a row of lights
+    const reflectorMat = keep(new THREE.MeshBasicMaterial({ vertexColors: true, color: 0x707070 }));
 
     // Create 18 repeating roadside segments spanning Z from +40 to -320 (spacing = 20m)
     const numSegments = 18;
@@ -2438,13 +2440,15 @@ export class HighwayWorld {
       highwayGroup.add(buildings);
 
 
-      // Overhead Highway Gantry Sign every 6 segments
-      if (i % 6 === 2 && !twoWay) {
-        const signIdx = Math.floor(i / 6) % signTexts.length;
+      // One overhead gantry sign per 360 m loop; it shows the next text each loop (update)
+      if (i === 8 && !twoWay) {
         const gantry = new THREE.Group();
-        gantry.add(new THREE.Mesh(gantryFrameGeo, poleMat), new THREE.Mesh(gantrySignGeos[signIdx], gantrySignMat));
+        const sign = new THREE.Mesh(gantrySignGeos[0], gantrySignMat);
+        sign.userData.batchGeometries = gantrySignGeos;
+        gantry.add(new THREE.Mesh(gantryFrameGeo, poleMat), sign);
         highwayGroup.add(gantry);
         segGroup.gantry = gantry;
+        segGroup.gantrySign = sign;
       }
       segGroup.add(highwayGroup);
       segGroup.highwayGroup = highwayGroup;
@@ -2727,7 +2731,7 @@ export class HighwayWorld {
     }
 
     this.lampFixtures.forEach((mat) => {
-      mat.color.setHex(preset.streetlightsOn ? 0xffdf99 : 0x64748b);
+      mat.color.setHex(preset.streetlightsOn ? LAMP_LIT : LAMP_OFF);
     });
 
     this.setLampGlow((preset.lampPool ?? 0) * LAMP_GLOW);
@@ -2785,7 +2789,7 @@ export class HighwayWorld {
     const mid = THREE.MathUtils.smoothstep(t, 0.3, 0.7);
     this.nightLevel = lerp(lit(a), lit(b), mid);
     this.cityNight.value = this.nightLevel;
-    this.lampFixtures.forEach((mat) => mat.color.setHex(0x64748b).lerp(this._blendTmp.setHex(0xffdf99), this.nightLevel));
+    this.lampFixtures.forEach((mat) => mat.color.setHex(LAMP_OFF).lerp(this._blendTmp.setHex(LAMP_LIT), this.nightLevel));
     // Where the sun stands through the fade (physics.js → updateShadowSun); one object, reused
     const sb = (this._sunBlend ??= { from: '', to: '', t: 0 });
     sb.from = fromKey;
@@ -2921,6 +2925,11 @@ export class HighwayWorld {
         // Leave a clear sightline down the approach to the first tower.
         if (seg.gantry) seg.gantry.visible = (s > 40 && s < 2000) || s >= BRIDGE_END;
         const cell = Math.floor(s / 20);
+        if (seg.gantrySign) {
+          const signs = seg.gantrySign.userData.batchGeometries;
+          const sign = signs[Math.floor(s / totalSpan) % signs.length];
+          if (seg.gantrySign.geometry !== sign) seg.gantrySign.geometry = sign;
+        }
         const near = this.enhanced && nearScenery(Math.abs(seg.position.z), cell === land.cell && land.near);
         if (cell !== land.cell || land.near !== near) {
           land.near = near;

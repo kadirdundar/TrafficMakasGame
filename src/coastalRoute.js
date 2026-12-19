@@ -31,44 +31,36 @@ function randomSource(seed) {
 
 // Three prepainted horizons in a single mipmapped texture. No bridge in the
 // artwork: both towers and all the suspension cables are in world space.
+// A calm backdrop on purpose: muted colours, far ridges (4-6) fading into the
+// horizon haze (3), and no moon disc, stars, cloud streaks or lit windows to
+// pull the eye off the road.
 const palettes = {
-  day: ['#4a89dc', '#75afe7', '#cee7fa', '#e7edf0', '#90afbe', '#608695', '#365b60', '#397f99', '#144568'],
-  sunset: ['#2c1630', '#995279', '#f58d69', '#ffdb98', '#ac5962', '#753f56', '#392e47', '#cf746b', '#352d4b'],
-  night: ['#0d1528', '#172542', '#315078', '#966675', '#384368', '#292f50', '#161f38', '#234161', '#081329'],
+  day: ['#5587c9', '#7eadda', '#d2e6f5', '#e8edef', '#b6c7cf', '#8aa1ab', '#577174', '#437b90', '#1c435f'],
+  sunset: ['#28192a', '#895b74', '#da977f', '#f4dcb1', '#bd9385', '#90706f', '#554c52', '#b87d77', '#342f42'],
+  night: ['#0f1524', '#1a253c', '#364f6f', '#906975', '#5c5269', '#473f56', '#2b2b3e', '#28405a', '#0a1324'],
+};
+// The water's edge and the hillside homes and trees, already mixed into each weather's haze
+const shore = {
+  day: { water: '#98c0c9', walls: ['#dedbcd', '#c5d0cd', '#e2ceb9'], roof: '#b49081', trees: '#54746f' },
+  sunset: { water: '#d6aa90', walls: ['#c9987e', '#b0807f', '#987372'], roof: '#705e5e', trees: '#614d58' },
+  night: { water: '#44556d', walls: ['#474558', '#504c61', '#423d50'], roof: '#523c4c', trees: '#2a2e41' },
 };
 
 function paintHorizon(ctx, key, enhanced) {
-  const random = randomSource(223);
   const colors = palettes[key];
   const night = key === 'night';
   const sky = ctx.createLinearGradient(0, 0, 0, 68);
   for (let i = 0; i < 4; i++) sky.addColorStop(i / 3, colors[i]);
   ctx.fillStyle = sky;
   ctx.fillRect(0, 0, 1024, 96);
-  if (night) {
-    ctx.fillStyle = '#ffffff80';
-    for (let i = 0; i < 240; i++) ctx.fillRect(random() * 1024, 4 + random() * 47, 0.7, 0.7);
-  }
+  // Only a faint glow where the sun (or the moon) stands, no disc
   const y = night ? 40 : key === 'day' ? 31 : 48;
-  const glow = ctx.createRadialGradient(664, y, 1, 664, y, night ? 25 : 64);
-  glow.addColorStop(0, night ? '#ddebff88' : '#ffebb3');
+  const radius = night ? 30 : 77;
+  const glow = ctx.createRadialGradient(664, y, 1, 664, y, radius);
+  glow.addColorStop(0, night ? '#ddebff1b' : '#ffebb333');
   glow.addColorStop(1, '#ffdc9700');
   ctx.fillStyle = glow;
-  ctx.fillRect(490, 0, 270, 75);
-  ctx.fillStyle = night ? '#e5efff' : '#fff3cd';
-  ctx.beginPath();
-  ctx.ellipse(664, y, night ? 6 : 9, night ? 4 : 6, 0, 0, 2 * Math.PI);
-  ctx.fill();
-  ctx.fillStyle = night ? '#7387ac18' : '#fff4e12a';
-  for (let i = 0; i < 90; i++) {
-    const x = random() * 1024;
-    const h = 10 + random() * 42;
-    ctx.beginPath();
-    ctx.moveTo(x, h);
-    ctx.lineTo(x + 18, h - random() * 1.8);
-    ctx.lineTo(x + 24 + random() * 60, h - 0.8);
-    ctx.fill();
-  }
+  ctx.fillRect(664 - radius, 0, radius * 2, 75);
   paintCoast(ctx, key, colors, enhanced);
 }
 
@@ -77,9 +69,9 @@ function paintHorizon(ctx, key, enhanced) {
 function paintCoast(ctx, key, colors, enhanced) {
   const rand = randomSource(3481);
   const day = key === 'day';
-  const night = key === 'night';
+  const { water: waterline, walls, roof, trees } = shore[key];
   const water = ctx.createLinearGradient(0, 69, 0, 93);
-  water.addColorStop(0, day ? '#91c3ce' : night ? '#405674' : '#e8a47c');
+  water.addColorStop(0, waterline);
   water.addColorStop(0.24, colors[7]);
   water.addColorStop(1, colors[8]);
   ctx.fillStyle = water;
@@ -103,8 +95,8 @@ function paintCoast(ctx, key, colors, enhanced) {
   }
 
   if (enhanced) {
-    // A second shoreline painted once in the panorama. Keep the same skyline
-    // and window placement through day/night crossfades.
+    // A second shoreline painted once in the panorama: unlit silhouettes in the
+    // haze, the same shape through day/night crossfades.
     const skyline = randomSource(583);
     for (const center of [74, 236, 396, 552, 745, 921]) {
       for (let i = -10; i <= 10; i++) {
@@ -116,25 +108,18 @@ function paintCoast(ctx, key, colors, enhanced) {
         ctx.fillRect(x, base - h, width, h);
         ctx.fillStyle = colors[4];
         ctx.fillRect(x, base - h, width * .3, h);
-        for (let y = base - h + .5; y < base - .3; y += .91) {
-          if (skyline() > .42) continue;
-          ctx.fillStyle = day ? '#c3d9df80' : '#ffd598a8';
-          ctx.fillRect(x + .4, y, width - .8, .32);
-        }
       }
     }
     const mist = ctx.createLinearGradient(0, 51, 0, 69);
     mist.addColorStop(0, colors[3] + '00');
-    mist.addColorStop(.8, colors[3] + '40');
+    mist.addColorStop(.8, colors[3] + '73');
     mist.addColorStop(1, colors[3] + '00');
     ctx.fillStyle = mist;
     ctx.fillRect(0, 51, 1024, 18);
   }
 
   // Small clusters of hillside homes, with one shaded wall and roof per house.
-  const walls = day ? ['#d9d3bf', '#b6c3bf', '#e0c1a2'] : night
-    ? ['#27354b', '#354059', '#202a40'] : ['#b77b68', '#935969', '#704657'];
-  const lamp = day ? '#fff2cd' : '#ffcf87';
+  // Unlit at night: the hills stay a dark, quiet band.
   for (let i = 0; i < 800; i++) {
     const x = rand() * 1024;
     const base = 68.8 - rand() ** 2 * (68 - ridge(x, 2));
@@ -143,20 +128,21 @@ function paintCoast(ctx, key, colors, enhanced) {
     if (Math.sin(x * 0.13) + Math.cos(x * 0.059) < -0.65) continue;
     ctx.fillStyle = walls[i % 3];
     ctx.fillRect(x, base - h, w, h);
-    ctx.fillStyle = night ? '#131c33' : '#253e5599';
+    ctx.fillStyle = key === 'night' ? '#131c33' : '#253e5599';
     ctx.fillRect(x, base - h, w * 0.35, h);
-    ctx.fillStyle = day ? '#9e6852' : '#37283a';
+    ctx.fillStyle = roof;
     ctx.beginPath();
     ctx.moveTo(x - 0.15, base - h);
     ctx.lineTo(x + w * 0.46, base - h - 0.55);
     ctx.lineTo(x + w + 0.15, base - h);
     ctx.fill();
-    ctx.fillStyle = day ? '#476071' : lamp;
+    if (!day) continue;
+    ctx.fillStyle = '#476071';
     ctx.fillRect(x + w * 0.54, base - h + 0.55, 0.5, 0.46);
     if (h > 2) ctx.fillRect(x + w * 0.54, base - 0.7, 0.5, 0.46);
   }
   // Tree clusters break up the repeating roofline.
-  ctx.fillStyle = day ? '#345953' : night ? '#142135' : '#412e44';
+  ctx.fillStyle = trees;
   for (let i = 0; i < 520; i++) {
     const x = rand() * 1024;
     const y = 68.8 - rand() * (68 - ridge(x, 2));
@@ -167,28 +153,12 @@ function paintCoast(ctx, key, colors, enhanced) {
   ctx.fillStyle = colors[6];
   ctx.fillRect(0, 68.5, 1024, 0.55);
 
-  // Broken, perspective-scaled ripples and long reflections below the quay lights.
-  for (let i = 0; i < 220; i++) {
-    const x = rand() * 1024;
-    ctx.fillStyle = day ? '#def0ee99' : lamp;
-    ctx.fillRect(x, 68.1, 0.7, 0.5);
-    ctx.fillStyle = day ? '#31546138' : '#ffad594d';
-    for (let j = 0; j < 6; j++) {
-      const d = rand() ** 2 * 6;
-      ctx.fillRect(x - 0.5 + (rand() - 0.5) * d, 69 + d, 0.5 + rand(), 0.3);
-    }
-  }
+  // Faint, perspective-scaled ripples. No quay lights or sun glitter on the water.
   for (let i = 0; i < 3600; i++) {
     const x = rand() * 1024;
     const d = rand() * 24;
-    ctx.fillStyle = i % 2 ? '#c1e5fc38' : '#03264633';
+    ctx.fillStyle = i % 2 ? '#c1e5fc1c' : '#0326461a';
     ctx.fillRect(x, 69 + d, 0.6 + rand() * (1 + d * 0.25), 0.18 + d * 0.014);
-  }
-  ctx.fillStyle = night ? '#c2e0ff80' : '#ffefc58c';
-  for (let i = 0; i < 180; i++) {
-    const d = rand() * 22;
-    const dx = (rand() + rand() - 1) * (6 + d * 1.3);
-    ctx.fillRect(663 + dx, 69 + d, 0.4 + rand() * 3, 0.26);
   }
   // Fade out the ripples before the panorama clamps in wide chase views.
   const near = ctx.createLinearGradient(0, 84, 0, 92);
@@ -318,7 +288,8 @@ export function paintTrees(ctx) {
   // Solid patch for banks at the feet of the trees.
   ctx.fillStyle = '#283931';
   ctx.fillRect(0, 0, 12, 12);
-  ctx.fillStyle = '#f3e9d6';
+  // The sails' patch: a muted grey, so they don't stand out bright on the water
+  ctx.fillStyle = '#7d868c';
   ctx.fillRect(0, 13, 12, 12);
   // Vertical stone gradient in the same unused gutter of the first tree tile.
   const stone = ctx.createLinearGradient(0, 26, 0, 58);
