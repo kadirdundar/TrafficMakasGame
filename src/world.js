@@ -1586,6 +1586,16 @@ export class HighwayWorld {
     // Highway and two-way markings are separate strips (buildLaneMarkings).
   }
 
+  // Swap only the image, keeping the texture, UVs and any in-progress sky fade.
+  // The original canvas can be collected; reuse the decoded image after a mode change.
+  installHorizon(image) {
+    this.bakedHorizon = image;
+    if (!this.horizon) return;
+    const map = this.horizon.material.map;
+    map.image = image;
+    map.needsUpdate = true;
+  }
+
   // Reuse all existing GPU textures. Only the road and tree strip are needed
   // again on a layout change. The circuit has its own kerbs and painted surface.
   installSurfaces({ road, barrier, trees }) {
@@ -1930,7 +1940,7 @@ export class HighwayWorld {
     // so the renderer never has to upload the atlas just for buildings.
     if (includeCity) {
       shadeCity(gantrySignMat, gantryAtlas, this.cityNight);
-      this.horizon = createHorizon(keep, this.enhanced);
+      this.horizon = createHorizon(keep, this.enhanced, this.bakedHorizon);
       this.suspensionBridge = createSuspensionBridge(half, keep);
       for (const mesh of [this.horizon, this.suspensionBridge]) {
         mesh.layers.set(MIRROR_SKIP_LAYER);

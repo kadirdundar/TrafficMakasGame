@@ -6,17 +6,29 @@ const sources = [
   ['contact', new URL('./surfaces/contact.png', import.meta.url), 64, 128],
 ];
 
+async function decodeSurface(url, width, height, priority = 'auto') {
+  const image = new Image();
+  image.fetchPriority = priority;
+  image.src = url.href;
+  try {
+    await image.decode();
+    if (image.naturalWidth === width && image.naturalHeight === height) return image;
+  } catch {
+    // A missing or invalid bake must not block a drive.
+  }
+  return null;
+}
+
+// Keep this independent of the small road textures, even on a slow connection.
+export function loadHorizon() {
+  return decodeSurface(new URL('./surfaces/bogaz.webp', import.meta.url), 2048, 576, 'low');
+}
+
 export async function loadSurfaces() {
   const images = {};
   await Promise.all(sources.map(async ([id, url, width, height]) => {
-    const image = new Image();
-    image.src = url.href;
-    try {
-      await image.decode();
-      if (image.naturalWidth === width && image.naturalHeight === height) images[id] = image;
-    } catch {
-      // These are optional. Never block the garage or driving on a missing texture.
-    }
+    const image = await decodeSurface(url, width, height);
+    if (image) images[id] = image;
   }));
   return images;
 }

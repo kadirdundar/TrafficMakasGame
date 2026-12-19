@@ -3,7 +3,7 @@ import { roadWarmup, compileGroup } from './roadWarmup.js';
 import { renderMainView } from './vehicleTransforms.js';
 import { SoundEngine } from './audio.js';
 import { CarCockpit, AMBIENT_COLORS } from './cockpit.js';
-import { loadSurfaces, replacePixels } from './bakedSurfaces.js';
+import { loadHorizon, loadSurfaces, replacePixels } from './bakedSurfaces.js';
 import { CarShadows } from './carShadows.js';
 import { DrawBatcher } from './drawBatcher.js';
 import { LUXURY_SPEC } from './vehicleModels.js';
@@ -117,6 +117,7 @@ class OtobanMakasGame {
     this.enhanced = !graphics.has('classic');
     this.resolution = new DriveResolution(graphics.has('adaptive'));
     const surfaces = loadSurfaces();
+    const horizon = this.enhanced ? loadHorizon() : null;
     this.world = new HighwayWorld(this.scene, this.enhanced);
     this.cockpit = new CarCockpit(this.renderer);
     this.scene.add(this.cockpit.group);
@@ -314,6 +315,11 @@ class OtobanMakasGame {
     // behind the menu is drawn once: its shaders compiled and its textures uploaded there, so
     // the first frame of a drive does not stall on them
     this.garageFirst.then(() => this.warmCoveredRoad());
+    horizon?.then(image => {
+      if (!image) return;
+      this.pendingHorizon = image;
+      if (this.paused && !this.replay.active) this.applyPendingSurfaces();
+    });
     surfaces.then(images => {
       // A slow network must not cause a texture upload in the middle of a run.
       this.pendingSurfaces = images;
@@ -647,11 +653,17 @@ class OtobanMakasGame {
   }
 
   applyPendingSurfaces() {
-    if (!this.pendingSurfaces) return;
-    this.world.installSurfaces(this.pendingSurfaces);
-    const { contact } = this.pendingSurfaces;
-    if (contact) replacePixels(this.carShadows.contact.material.map, contact);
-    this.pendingSurfaces = null;
+    if (!this.pendingSurfaces && !this.pendingHorizon) return;
+    if (this.pendingHorizon) {
+      this.world.installHorizon(this.pendingHorizon);
+      this.pendingHorizon = null;
+    }
+    if (this.pendingSurfaces) {
+      this.world.installSurfaces(this.pendingSurfaces);
+      const { contact } = this.pendingSurfaces;
+      if (contact) replacePixels(this.carShadows.contact.material.map, contact);
+      this.pendingSurfaces = null;
+    }
     if (this.roadPrepared()) this.coveredRenderDue = true;
   }
 

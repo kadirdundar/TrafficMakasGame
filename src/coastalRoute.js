@@ -168,7 +168,7 @@ function paintCoast(ctx, key, colors, enhanced) {
   ctx.fillRect(0, 84, 1024, 12);
 }
 
-export function createHorizon(keep, enhanced) {
+function fallbackHorizon(enhanced) {
   const canvas = document.createElement('canvas');
   canvas.width = 2048;
   canvas.height = 576;
@@ -183,7 +183,13 @@ export function createHorizon(keep, enhanced) {
     ctx.restore();
     ctx.translate(0, 96);
   }
-  const map = keep(new THREE.CanvasTexture(canvas));
+  return canvas;
+}
+
+// Both sources pack day, sunset and night into the same three 192 px rows.
+export function createHorizon(keep, enhanced, panorama) {
+  const map = keep(new THREE.Texture(panorama ?? fallbackHorizon(enhanced)));
+  map.needsUpdate = true;
   map.colorSpace = THREE.SRGBColorSpace;
   map.wrapS = THREE.RepeatWrapping;
   const geometry = keep(new THREE.CylinderGeometry(240, 240, 180, 48, 1, true));
