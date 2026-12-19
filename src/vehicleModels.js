@@ -214,14 +214,14 @@ function shared() {
     // Dark tinted glass; also used for piano-black grilles, light housings & black roofs
     glass: followSceneEnvironment(new THREE.MeshStandardMaterial({
       color: 0x0b0f16,
-      roughness: 0.07,
-      metalness: 0.75,
-      envMapIntensity: 1.3,
+      roughness: 0.12,
+      metalness: 0.66,
+      envMapIntensity: 1.18,
     })),
     // Converted + procedural car trim / tyres and chrome / rims share vertex-coloured materials
     modelTrim: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72, metalness: 0.08 }),
     modelMetal: addWheelSpin(
-      new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.24, metalness: 0.92 })
+      new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.28, metalness: 0.9 })
     ),
     cargo: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.25 }),
     head: led(LIGHT_COLORS.day.head),

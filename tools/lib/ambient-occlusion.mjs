@@ -16,7 +16,7 @@ export function bakeAmbientOcclusion(doc, opts) {
   const v = new THREE.Vector3();
   for (const node of doc.getRoot().listNodes()) {
     const mesh = node.getMesh();
-    if (!mesh) continue;
+    if (!mesh || (opts.include && !opts.include(mesh.getName()))) continue;
     const world = new THREE.Matrix4().fromArray(node.getWorldMatrix());
     const normalMatrix = new THREE.Matrix3().getNormalMatrix(world);
     for (const prim of mesh.listPrimitives()) {
@@ -28,7 +28,8 @@ export function bakeAmbientOcclusion(doc, opts) {
       for (let i = 0; i < pos.getCount(); i++) v.fromArray(pos.getElement(i, [])).applyMatrix4(world).toArray(P, i * 3);
       const idx = prim.getIndices().getArray();
       for (let t = 0; t < idx.length; t++) occluders.push(P[idx[t] * 3], P[idx[t] * 3 + 1], P[idx[t] * 3 + 2]);
-      if (!nrm || matches(skip, name)) continue;
+      const tint = prim.getAttribute('COLOR_0');
+      if (!nrm || matches(skip, name) || (opts.tintOnly && !tint)) continue;
       const N = new Float32Array(pos.getCount() * 3);
       for (let i = 0; i < pos.getCount(); i++) v.fromArray(nrm.getElement(i, [])).applyMatrix3(normalMatrix).normalize().toArray(N, i * 3);
       receivers.push({ prim, P, N });
@@ -54,7 +55,10 @@ export function bakeAmbientOcclusion(doc, opts) {
   let total = 0;
   for (const { prim, P, N } of receivers) {
     const count = P.length / 3;
-    const colors = new Float32Array(count * 3);
+    const tint = prim.getAttribute('COLOR_0');
+    const colors = tint || doc.createAccessor().setType('VEC3').setNormalized(true)
+      .setArray(new Uint8Array(count * 3)).setBuffer(prim.getAttribute('POSITION').getBuffer());
+    const rgb = [];
     for (let i = 0; i < count; i++) {
       n.fromArray(N, i * 3);
       // Tangent frame, spun by a random angle per vertex so the fixed ray set does not band
@@ -73,12 +77,32 @@ export function bakeAmbientOcclusion(doc, opts) {
         const hit = bvh.raycastFirst(ray, THREE.DoubleSide, 0, distance);
         if (hit) occlusion += 1 - hit.distance / distance; // near geometry hides more
       }
-      const ao = Math.max(min, 1 - strength * (occlusion / rays));
-      colors.fill(ao, i * 3, i * 3 + 3);
+      // Compact, interpolated shading. Fewer unique deltas for meshopt to encode.
+      const visibility = Math.max(min, 1 - strength * (occlusion / rays));
+      const ao = opts.steps ? Math.round(visibility * opts.steps) / opts.steps : visibility;
+      // Preserve original paint colours and alpha. Only darken RGB, in linear space.
+      if (tint) tint.getElement(i, rgb);
+      for (let k = 0; k < 3; k++) rgb[k] = tint ? rgb[k] * ao : ao;
+      colors.setElement(i, rgb);
       total += ao;
     }
     vertices += count;
-    prim.setAttribute('COLOR_0', doc.createAccessor().setType('VEC3').setArray(colors));
+    if (!tint) prim.setAttribute('COLOR_0', colors);
   }
   console.log(`  Ortam gölgesi: ${vertices} köşe, ${rays} ışın, ortalama ${(total / Math.max(1, vertices)).toFixed(2)}`);
+}
+
+export const cabinShade = {
+  steps: 30, rays: 32, distance: 0.095, strength: 0.48, min: 0.58,
+  skip: [/mirror|screen|display|gauge|glass|ambient|badge|emissive|led_strip/i],
+};
+
+export function shadeTraffic(doc) {
+  // Near and far meshes overlap. Never cast shadows between detail levels.
+  for (const far of [false, true]) {
+    bakeAmbientOcclusion(doc, {
+      steps: 24, rays: 32, distance: 0.14, strength: 0.54, min: 0.5, tintOnly: true,
+      include: name => name.endsWith('_far') === far,
+    });
+  }
 }

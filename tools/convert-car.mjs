@@ -23,7 +23,7 @@ import {
 } from './lib/gltf-utils.mjs';
 import { addDetailNormals } from './lib/surface-detail.mjs';
 import { encodeKtx2, texturesOfNodes } from './lib/ktx2.mjs';
-import { bakeAmbientOcclusion } from './lib/ambient-occlusion.mjs';
+import { bakeAmbientOcclusion, cabinShade } from './lib/ambient-occlusion.mjs';
 
 // GLTFLoader runs in Node with these globals
 globalThis.self = globalThis;
@@ -743,7 +743,7 @@ async function buildCockpit(matrices) {
     const separate = new Set(['steering_wheel', 'steering_column', 'mirror_left', 'mirror_right', 'mirror_center', 'ambient_led', 'cabin_floor', ...(ck.keepSeparate || [])]);
     await doc.transform(join({ filter: (node) => !separate.has(node.getName()) }));
   }
-  bakeAmbientOcclusion(doc, ck.ao);
+  bakeAmbientOcclusion(doc, ck.ao ?? cabinShade);
   await compressTextures(doc, { quality: ck.webpQuality ?? 90, maxSize: ck.maxTextureSize, sizes: ck.textureSizes });
   const drawable = texturesOfNodes(doc, ck.keepDrawable);
   await encodeKtx2(doc, { keep: (t) => drawable.has(t), label: 'kokpit' });

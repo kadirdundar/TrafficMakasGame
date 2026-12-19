@@ -309,8 +309,12 @@ function createEnvironmentTexture(preset, enhanced) {
   };
 
   if (preset.ceilingLamps) {
-    // Tunnel: the lamps along the roof, all the way round overhead
-    for (let u = 0.03; u < 1; u += 0.0625) blob(u, 0.2, 13, '255,236,200', 0.95, 0.6);
+    // Broken ceiling strips: a narrow bright core and a broad, soft surround.
+    for (let i = 0; i < 16; i++) {
+      const u = (i + 0.5) / 16;
+      blob(u, 0.2, 19, '255,222,171', 0.68, 0.45);
+      blob(u, 0.2, 16, '255,249,228', 1, 0.16);
+    }
   } else if (dusk) {
     // The sun just above the horizon, straight ahead (u = 0.25 is -Z), and its glow along it
     blob(0.25, 0.47, 120, '255,150,90', 0.75, 0.35);
@@ -336,15 +340,21 @@ function createEnvironmentTexture(preset, enhanced) {
   }
 
   if (enhanced && !preset.ceilingLamps) {
-    // Cool gaps and warm shop windows reflected in glass and clear coat.
-    // Baked once per weather map, with no additional scene pass.
+    // A continuous, subdued horizon under the skyline gives curved paint a
+    // readable shoulder line. Keep the same map and PMREM for all materials.
+    const haze = ctx.createLinearGradient(0, 112, 0, 140);
+    haze.addColorStop(0, '#ffffff00');
+    haze.addColorStop(0.48, day ? '#edf7ff66' : dusk ? '#ffb37355' : '#9dbce423');
+    haze.addColorStop(1, '#ffffff00');
+    ctx.fillStyle = haze;
+    ctx.fillRect(0, 112, W, 28);
     for (let i = 0; i < 64; i++) {
       const x = i * 8;
-      const height = 3 + (i * 17 % 13);
-      ctx.fillStyle = day ? '#33465766' : '#080e21a0';
-      ctx.fillRect(x, 130 - height, 7, height);
+      const height = 3 + Math.round(4 * (1 + Math.sin(i * Math.PI / 8))) + (i * 17 % 7);
+      ctx.fillStyle = day ? '#33465777' : '#080e21a0';
+      ctx.fillRect(x, 130 - height, 8, height);
       ctx.fillStyle = day ? '#daeaff55' : i % 3 ? '#ffca8066' : '#83cfff66';
-      ctx.fillRect(x + 1, 131 - height, 1 + i % 4, 1.5);
+      ctx.fillRect(x + 1, 131 - height, 1 + i % 4, day ? height * 0.65 : 1.5);
     }
   }
 
@@ -461,21 +471,31 @@ function createTunnelTileTexture() {
   ctx.fillStyle = '#f97316';
   ctx.fillRect(0, 344, 512, 14);
 
-  // Subtle ceramic tile grid
-  ctx.strokeStyle = '#cbd5e1';
-  ctx.lineWidth = 2;
-  for (let x = 0; x <= 512; x += 32) {
-    ctx.beginPath();
-    ctx.moveTo(x, 0);
-    ctx.lineTo(x, 410);
-    ctx.stroke();
+  // Recessed grout and a bevel in the colour map. Uniform safety bands
+  // stay legible; avoid high-contrast fine lines that shimmer at speed.
+  for (let y = 0; y < 410; y += 32) {
+    for (let x = 0; x < 512; x += 32) {
+      const h = Math.min(32, 410 - y);
+      const grain = Math.sin(x * 13 + y * 67) * 0.016;
+      ctx.fillStyle = `rgba(32,48,61,${0.025 + grain})`;
+      ctx.fillRect(x, y, 32, h);
+      ctx.fillStyle = '#ffffff60';
+      ctx.fillRect(x + 1, y + 1, 30, 1);
+      ctx.fillStyle = '#36465342';
+      ctx.fillRect(x, y, 32, 1);
+      ctx.fillRect(x, y + 1, 1, h - 1);
+    }
   }
-  for (let y = 0; y <= 410; y += 32) {
-    ctx.beginPath();
-    ctx.moveTo(0, y);
-    ctx.lineTo(512, y);
-    ctx.stroke();
-  }
+  const dirt = ctx.createLinearGradient(0, 354, 0, 411);
+  dirt.addColorStop(0, '#45372b00');
+  dirt.addColorStop(0.9, '#45372b29');
+  dirt.addColorStop(1, '#241d1966');
+  ctx.fillStyle = dirt;
+  ctx.fillRect(0, 354, 512, 57);
+  ctx.fillStyle = '#ffffff30';
+  ctx.fillRect(0, 411, 512, 2);
+  ctx.fillStyle = '#090f1955';
+  for (let x = 0; x < 512; x += 128) ctx.fillRect(x, 413, 2, 99);
 
   // Bake ceiling shade, lamp highlights and road grime into the existing tiles.
   const shade = ctx.createLinearGradient(0, 0, 0, 512);

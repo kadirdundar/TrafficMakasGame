@@ -18,6 +18,7 @@
 //   npm run car:traffic -- corolla   one car
 //
 // Check the result on /tools/model-preview/traffic.html?car=<id>
+import { shadeTraffic } from './lib/ambient-occlusion.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { Document, NodeIO } from '@gltf-transform/core';
@@ -430,6 +431,7 @@ async function convert(id) {
     addPart(name, colours, mesh);
     addPart(`${name}_far`, colours, far);
   }
+  shadeTraffic(out);
   scene.setExtras(info);
 
   await out.transform(prune(), reorder({ encoder: MeshoptEncoder }), meshopt({ encoder: MeshoptEncoder, level: 'medium' }));
