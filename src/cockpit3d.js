@@ -365,12 +365,12 @@ export async function loadCockpit3D({ carType, eyeAnchor, mirrorTexture, paintSc
     if (!finished.has(o.material)) {
       const finish = resolveFinish(cfg.finishes?.[o.material.name]);
       finished.set(o.material, finish ? applyFinish(o.material, finish) : null);
-      patchCabinMaterial(o.material, { occlusion, grain: finished.get(o.material) });
+      patchCabinMaterial(o.material, { occlusion, grain: finished.get(o.material), litByMap: !!o.material.map });
     }
     if (o.geometry.attributes.color) finishBakedTrim(o.material);
     if (o.material.map) {
       o.material.emissive.set(0xffffff);
-      o.material.emissiveMap = o.material.map;
+      o.material.emissiveMap = null; // patchCabinMaterial reuses the diffuse sample
       o.material.emissiveIntensity = 0.05;
       cabinMats.add(o.material);
     }
@@ -382,6 +382,14 @@ export async function loadCockpit3D({ carType, eyeAnchor, mirrorTexture, paintSc
   );
   mergeStaticMeshes(model, dynamicSubtrees);
   if (wheel) mergeStaticMeshes(pivot);
+  // Write the dashboard and pillars into depth before shading the road
+  // behind them. Keep glass, rain, LEDs and screens in their existing order.
+  model.traverse(mesh => {
+    if (mesh.isMesh && !mesh.renderOrder && mesh.material.isMeshStandardMaterial &&
+        !mesh.material.transparent && mesh.material.depthWrite && !mesh.material.alphaTest) {
+      mesh.renderOrder = -1;
+    }
+  });
   cacheVehicleParts(model, dynamicSubtrees);
 
   let lastNight = null;

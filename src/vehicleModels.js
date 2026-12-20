@@ -1,3 +1,4 @@
+import { bakedRims, fittingsMap, metalUV } from './fittings.js';
 import { skipHiddenTransforms } from './visibleTransforms.js';
 import { ensureIndexed } from './vehicleIndex.js';
 import * as THREE from 'three';
@@ -221,7 +222,7 @@ function shared() {
     // Converted + procedural car trim / tyres and chrome / rims share vertex-coloured materials
     modelTrim: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72, metalness: 0.08 }),
     modelMetal: addWheelSpin(
-      new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.28, metalness: 0.9 })
+      new THREE.MeshStandardMaterial({ map: fittingsMap(), vertexColors: true, roughness: 0.52, metalness: 0.42 })
     ),
     cargo: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.25 }),
     head: led(LIGHT_COLORS.day.head),
@@ -1152,7 +1153,7 @@ export function createModelGeometry(parts, info) {
     const w = info.wheels.find((wh) => x >= wh.x0 && x <= wh.x1 && Math.hypot(y - wh.y, z - wh.z) < wh.r);
     return w ? [w.y, w.z] : null;
   };
-  out.rim = wheelSpinAttribute(parts.rim, hubOf);
+  out.rim = bakedRims(wheelSpinAttribute(parts.rim, hubOf), info.wheels);
   // Lamps are lit by vertex colour (finishLights): only their shape is taken from the model
   const lamp = (g) => {
     const lampGeo = g.clone();
@@ -1176,7 +1177,7 @@ export function createModelGeometry(parts, info) {
       body,
       glass,
       trim,
-      rim: wheelSpinAttribute(rim, hubOf),
+      rim: metalUV(wheelSpinAttribute(rim, hubOf)),
       lamps: [LIGHT_COLORS.day, LIGHT_COLORS.night].map((c) =>
         [c.tail, c.brake].map((tailHex) => painted([[far.head, c.head], [far.tail, tailHex]]))
       ),
@@ -1331,9 +1332,9 @@ export function createTrafficVehicle(spec, index, variant, paintHex, model = nul
   const rimGeo = model
     ? geo.rim
     : geo.rimVariants[S.truck ? 0 : (index * 7 + variant) % geo.rimVariants.length];
-  const rimMesh = add(rimGeo, m.modelMetal);
   const cargoMesh = geo.cargoVariants && add(geo.cargoVariants[index % geo.cargoVariants.length], m.cargo);
   const plateMesh = add(plateVariant(geo.plate, index % PLATE_TEXTS.length), m.trafficPlate);
+  const rimMesh = add(metalUV(rimGeo), m.modelMetal);
   const lamps = add(geo.lamps[0][0], m.lamps);
   const leftBlinker = add(geo.blinkL, m.amber);
   const rightBlinker = add(geo.blinkR, m.amber);
@@ -1382,7 +1383,7 @@ export function createTrafficVehicle(spec, index, variant, paintHex, model = nul
     const plate = plateVariant(standard.plate, index % PLATE_TEXTS.length);
     register(plateMesh, plateMesh.geometry, plate, plate);
   }
-  if (rimMesh) register(rimMesh, geo.far?.rim || rimGeo, low.rim, low.rim);
+  if (rimMesh) register(rimMesh, geo.far?.rim || rimGeo, metalUV(low.rim), low.rim);
   if (glows) glows.userData.batchGeometries = model ? [...geo.glows, ...standard.glows] : geo.glows;
   const lightSets = [geo, geo.far || geo, standard, standard];
   lamps.userData.batchGeometries = [...new Set(lightSets.flatMap((set) => set.lamps.flat()))];

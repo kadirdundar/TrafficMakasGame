@@ -1,5 +1,8 @@
 // Decode during garage startup. A failed download leaves the procedural canvas intact.
 const sources = [
+  ['facades', new URL('./surfaces/facades.webp', import.meta.url), 512, 96],
+  ['footprint', new URL('./surfaces/footprint.png', import.meta.url), 14, 34],
+  ['fittings', new URL('./surfaces/fittings.webp', import.meta.url), 512, 128],
   ['road', new URL('./surfaces/road.webp', import.meta.url), 1024, 256],
   ['barrier', new URL('./surfaces/barrier.webp', import.meta.url), 1024, 128],
   ['trees', new URL('./surfaces/trees.webp', import.meta.url), 1024, 96],

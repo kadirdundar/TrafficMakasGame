@@ -204,9 +204,16 @@ const GRAIN_PARS = /* glsl */ `
 // Adds to a lit cabin material, in one shader patch:
 //   occlusion  { cabinInverse, cabinOcclusion } uniforms: darkens by height in cockpit space
 //   grain      uniforms from applyFinish: fine surface relief
-export function patchCabinMaterial(material, { occlusion = null, grain = null } = {}) {
-  if (!occlusion && !grain) return;
+export function patchCabinMaterial(material, { occlusion = null, grain = null, litByMap = false } = {}) {
+  if (!occlusion && !grain && !litByMap) return;
   material.onBeforeCompile = (shader) => {
+    // Cabin fill uses exactly the same atlas and UV as the diffuse sample.
+    // Reuse the untinted texel, avoiding a second anisotropic texture fetch.
+    if (litByMap) {
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <emissivemap_fragment>', 'totalEmissiveRadiance *= sampledDiffuseColor.rgb;'
+      );
+    }
     if (occlusion) {
       Object.assign(shader.uniforms, occlusion);
       shader.vertexShader = shader.vertexShader
@@ -233,7 +240,7 @@ export function patchCabinMaterial(material, { occlusion = null, grain = null } 
         .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = cabinGrain( normal );');
     }
   };
-  material.customProgramCacheKey = () => `cabin${occlusion ? '-occlusion' : ''}${grain ? '-grain' : ''}`;
+  material.customProgramCacheKey = () => `cabin${occlusion ? '-occlusion' : ''}${grain ? '-grain' : ''}${litByMap ? '-mapFill' : ''}`;
 }
 
 // Blender-baked cabins retain the original texture slots. Tune the specular

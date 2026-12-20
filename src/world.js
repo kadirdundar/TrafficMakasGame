@@ -1,3 +1,4 @@
+import { fittingUV, fittingsMap } from './fittings.js';
 import { stampTrees, replacePixels } from './bakedSurfaces.js';
 import { skipHiddenTransforms } from './visibleTransforms.js';
 import {
@@ -967,11 +968,39 @@ function createRoadsideAtlas(signTexts, includeCity, twoWay) {
     ctx.save();
     ctx.translate(0, canvas.height - rowH / 2);
     paintTrees(ctx);
+    ctx.fillStyle = '#283931';
+    ctx.fillRect(0, 61, 14, 34);
     ctx.restore();
   }
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   return { tex, rowCount, height: canvas.height };
+}
+
+// The tree gutter below the rock samples holds a baked contact mask.
+// Keep the two triangles in the building batch, above the existing verge.
+function buildingFootprint(x, width, z = 0) {
+  const geo = new THREE.PlaneGeometry(width * 1.96, 20);
+  const uv = geo.attributes.uv;
+  for (let i = 0; i < uv.count; i++) {
+    uv.setXY(i, (1.5 + 11 * uv.getX(i)) / 1024, (2.5 + 31 * uv.getY(i)) / 768);
+  }
+  return geo.rotateX(-Math.PI / 2).translate(x, -0.065, z);
+}
+
+function stampBuildings(atlas, facades, footprint) {
+  const canvas = atlas.image;
+  const ctx = canvas.getContext('2d');
+  const hasTrees = canvas.height === 768;
+  const top = canvas.height - (hasTrees ? 192 : 96);
+  if (facades) {
+    ctx.drawImage(facades, 0, top);
+    ctx.drawImage(facades, 512, top);
+    ctx.fillStyle = 'rgba(10,29,52,.31)';
+    ctx.fillRect(512, top, 512, 96);
+  }
+  if (hasTrees && footprint) ctx.drawImage(footprint, 0, canvas.height - 35);
+  atlas.needsUpdate = true;
 }
 
 function cityBlock(width, floors, style, atlas) {
@@ -1624,7 +1653,11 @@ export class HighwayWorld {
 
   // Reuse all existing GPU textures. Only the road and tree strip are needed
   // again on a layout change. The circuit has its own kerbs and painted surface.
-  installSurfaces({ road, barrier, trees }) {
+  installSurfaces({ road, barrier, trees, facades, fittings, footprint }) {
+    this.bakedFacades = facades;
+    this.bakedFootprint = footprint;
+    if (fittings) replacePixels(fittingsMap(), fittings);
+    if (this.buildingAtlas) stampBuildings(this.buildingAtlas, facades, footprint);
     this.bakedRoad = road;
     this.bakedTrees = trees;
     if (road && this.roadMode !== 'track') {
@@ -1934,6 +1967,9 @@ export class HighwayWorld {
       metalness: 0.3,
     }));
 
+    // Opaque, prelit fittings share a batch. No alpha tests on poles or fans.
+    const fittings = this.fittingMaterial = keep(new THREE.MeshBasicMaterial({ map: fittingsMap() }));
+
     const lampGlowMat = keep(new THREE.MeshBasicMaterial({
       color: 0xffd27d,
     }));
@@ -1955,6 +1991,10 @@ export class HighwayWorld {
     const includeCity = this.roadMode === 'highway';
     const gantryAtlas = createRoadsideAtlas(signTexts, includeCity, twoWay);
     keep(gantryAtlas.tex);
+    this.buildingAtlas = includeCity || twoWay ? gantryAtlas.tex : null;
+    if (this.buildingAtlas && (this.bakedFacades || this.bakedFootprint)) {
+      stampBuildings(this.buildingAtlas, this.bakedFacades, this.bakedFootprint);
+    }
     this.treeAtlas = includeCity ? gantryAtlas.tex : null;
     if (this.treeAtlas && this.bakedTrees) {
       stampTrees(this.treeAtlas.image.getContext('2d'), this.bakedTrees, gantryAtlas.height - 96);
@@ -1998,11 +2038,7 @@ export class HighwayWorld {
     const tunnelPortalSignMat = keep(new THREE.MeshBasicMaterial({
       map: tunnelPortalTex,
     }));
-    const tunnelFrameMat = keep(new THREE.MeshStandardMaterial({
-      color: 0x1e293b,
-      roughness: 0.6,
-      metalness: 0.35,
-    }));
+    const tunnelFrameMat = this.portalMaterial = keep(new THREE.MeshBasicMaterial({ map: fittingsMap() }));
 
     // Shared bridge materials
     const bridgeCableMat = keep(new THREE.MeshStandardMaterial({
@@ -2185,18 +2221,32 @@ export class HighwayWorld {
     const hwBulbParts = [];
     [-1, 1].forEach((side) => {
       const poleX = side * (half + 1.35);
-      hwPoleParts.push(placed(new THREE.CylinderGeometry(0.1, 0.14, 8.8, 8), poleX, 4.4, 0));
+      hwPoleParts.push(placed(new THREE.CylinderGeometry(0.1, 0.19, 8.8, 6, 1, true), poleX, 4.4, 0));
       hwPoleParts.push(placed(new THREE.BoxGeometry(2.6, 0.1, 0.1), poleX - side * 1.2, 8.6, 0, 0, 0, side * 0.12));
+      hwPoleParts.push(placed(new THREE.CylinderGeometry(.045, .057, 1.94, 4, 1, true),
+        poleX - side * .83, 8.04, 0, 0, 0, side * 1.08));
       hwBulbParts.push(placed(new THREE.BoxGeometry(0.75, 0.08, 0.32), poleX - side * 2.2, 8.45, 0));
     });
-    const hwPoleGeo = mergeAndDispose(hwPoleParts);
+    const hwPoleGeo = fittingUV(mergeAndDispose(hwPoleParts), 3);
     const hwBulbGeo = mergeAndDispose(hwBulbParts);
 
-    const gantryFrameGeo = mergeAndDispose([
-      placed(new THREE.CylinderGeometry(0.22, 0.26, 8.2, 12), -ROAD_HALF_WIDTH - 1.2, 4.1, 0),
-      placed(new THREE.CylinderGeometry(0.22, 0.26, 8.2, 12), ROAD_HALF_WIDTH + 1.2, 4.1, 0),
-      placed(new THREE.BoxGeometry((ROAD_HALF_WIDTH + 1.4) * 2, 0.38, 0.38), 0, 7.8, 0),
-    ]);
+    // Only the exposed wings need a lattice. Opaque strips leave actual gaps
+    // between the braces, without discarding fragments across the whole span.
+    const gantryParts = [];
+    for (const side of [-1, 1]) {
+      const x = ROAD_HALF_WIDTH + 1.2;
+      gantryParts.push(placed(new THREE.CylinderGeometry(.22, .26, 8.2, 8), side * x, 4.1, 0));
+      const span = x - 5.8;
+      for (const y of [7.34, 8.18]) {
+        gantryParts.push(placed(new THREE.PlaneGeometry(span, .13), side * (x - span / 2), y, .1));
+      }
+      for (let j = 0; j < 6; j++) {
+        const angle = Math.atan2(.84, span / 6) * (j % 2 ? -side : side);
+        gantryParts.push(placed(new THREE.PlaneGeometry(Math.hypot(.84, span / 6), .095),
+          side * (5.8 + (j + .5) * span / 6), 7.76, .11, 0, 0, angle));
+      }
+    }
+    const gantryFrameGeo = fittingUV(mergeAndDispose(gantryParts), 3);
     const gantrySignGeos = signTexts.map((_, idx) =>
       keep(
         sliceBoxUV(
@@ -2222,8 +2272,8 @@ export class HighwayWorld {
       placed(new THREE.BoxGeometry(0.25, 0.08, spacing), lampX, 5.8, 0),
     ]);
     const tunnelJetGeo = mergeAndDispose([
-      placed(new THREE.CylinderGeometry(0.42, 0.42, 3.4, 12), -3.6, 6.1, 0, Math.PI / 2, 0, 0),
-      placed(new THREE.CylinderGeometry(0.42, 0.42, 3.4, 12), 3.6, 6.1, 0, Math.PI / 2, 0, 0),
+      placed(fittingUV(new THREE.CylinderGeometry(0.42, 0.42, 3.4, 12), 0), -3.6, 6.1, 0, Math.PI / 2, 0, 0),
+      placed(fittingUV(new THREE.CylinderGeometry(0.42, 0.42, 3.4, 12), 0), 3.6, 6.1, 0, Math.PI / 2, 0, 0),
     ]);
     // Fill the corners between the rectangular lintel and the curved roof
     // with the same profile, sharing the existing portal frame draw.
@@ -2241,6 +2291,7 @@ export class HighwayWorld {
       placed(new THREE.BoxGeometry(2.0, 9.4, 2.5), half + 2.2, 4.7, 0),
       placed(new THREE.BoxGeometry((half + 3.2) * 2, 2.4, 2.5), 0, 8.6, 0),
     ]);
+    fittingUV(tunnelPortalFrameGeo, 2);
     const tunnelPortalSignGeo = keep(new THREE.BoxGeometry((half + 2.6) * 2, 2.0, 0.12));
 
     // Bridge invariant geometries
@@ -2472,10 +2523,11 @@ export class HighwayWorld {
         const width = 9 + ((id * 3) % 8);
         const setback = 26 + ((id * 13 + i * i) % 26);
         const block = cityBlock(width, floors, id, includeCity || twoWay ? gantryAtlas : null);
+        if (includeCity) buildingParts.push(buildingFootprint(side * setback, width));
         buildingParts.push(placed(block, side * setback, floors * 1.6 - 0.5, 0));
       }
 
-      highwayGroup.add(new THREE.Mesh(hwPoleGeo, poleMat));
+      highwayGroup.add(new THREE.Mesh(hwPoleGeo, fittings));
       highwayGroup.add(new THREE.Mesh(hwBulbGeo, lampGlowMat));
       if (includeCity) buildingParts.push(bank(-1), bank(1));
       const buildings = new THREE.Mesh(mergeAndDispose(buildingParts), buildingMat);
@@ -2490,6 +2542,7 @@ export class HighwayWorld {
           if (i % 3 !== 1) {
             const floors = 2 + (i * 7) % 4;
             const house = cityBlock(10 + i % 5, floors, i % 2 ? 1 : 3, gantryAtlas);
+            coastParts.push(buildingFootprint(38 + i % 9, 10 + i % 5, -3));
             coastParts.push(placed(house, 38 + i % 9, floors * 1.6 - .3, -3, 0, .12 * (i % 5 - 2)));
           }
         }
@@ -2523,7 +2576,7 @@ export class HighwayWorld {
         const gantry = new THREE.Group();
         const sign = new THREE.Mesh(gantrySignGeos[0], gantrySignMat);
         sign.userData.batchGeometries = gantrySignGeos;
-        gantry.add(new THREE.Mesh(gantryFrameGeo, poleMat), sign);
+        gantry.add(new THREE.Mesh(gantryFrameGeo, fittings), sign);
         highwayGroup.add(gantry);
         segGroup.gantry = gantry;
         segGroup.gantrySign = sign;
@@ -2537,9 +2590,9 @@ export class HighwayWorld {
       tunnelGroup.add(new THREE.Mesh(tunnelWallGeo, tunnelWallMat));
       tunnelGroup.add(new THREE.Mesh(tunnelLightGeo, tunnelLightMat));
 
-      // Jet fans on every 3rd segment (reuses poleMat so they batch with streetlamp poles)
+      // Jet fans on every 3rd segment (reuses fittings so they batch with streetlamp poles)
       if (i % 3 === 0) {
-        tunnelGroup.add(new THREE.Mesh(tunnelJetGeo, poleMat));
+        tunnelGroup.add(new THREE.Mesh(tunnelJetGeo, fittings));
       }
 
       // Portal Group (Entrance / Exit portal frame and signboard)
@@ -2776,6 +2829,8 @@ export class HighwayWorld {
     this.horizon?.setSky(preset.key);
     this.nightLevel = preset.streetlightsOn ? 1 : 0;
     this.cityNight.value = this.nightLevel;
+    this.fittingMaterial.color.setHex(0xb2bfd2).multiplyScalar(1 - .91 * this.nightLevel);
+    this.portalMaterial.color.setHex(0x606f84).multiplyScalar(1 - .72 * this.nightLevel);
 
     // Recoloured in place: a new fog object makes every fogged material look up its shader
     // program again (and the day/night fade calls this half way through, while driving)
@@ -2867,6 +2922,8 @@ export class HighwayWorld {
     const mid = THREE.MathUtils.smoothstep(t, 0.3, 0.7);
     this.nightLevel = lerp(lit(a), lit(b), mid);
     this.cityNight.value = this.nightLevel;
+    this.fittingMaterial.color.setHex(0xb2bfd2).multiplyScalar(1 - .91 * this.nightLevel);
+    this.portalMaterial.color.setHex(0x606f84).multiplyScalar(1 - .72 * this.nightLevel);
     this.lampFixtures.forEach((mat) => mat.color.setHex(LAMP_OFF).lerp(this._blendTmp.setHex(LAMP_LIT), this.nightLevel));
     // Where the sun stands through the fade (physics.js → updateShadowSun); one object, reused
     const sb = (this._sunBlend ??= { from: '', to: '', t: 0 });
