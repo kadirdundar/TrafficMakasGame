@@ -31,7 +31,7 @@ export default {
   exterior: {
     // Number plates (src/cars/plate.js): ours take the place of the model's own
     plate: { replace: 'Material.010' },
-    url: `${BASE}models/corolla.glb`,
+    url: `${BASE}models/corolla.glb?v=bd1c548729`,
     length: 4.62,
     head: { day: 0.5, night: 1.6, highBeam: 3.2 },
     tail: { day: 0.35, night: 0.9, brake: 2.2 }, // brighter washes the red lamps out to salmon
@@ -46,9 +46,9 @@ export default {
     // Measured on the lamps: the chrome reflectors run into the grille and the tail-lamp
     // material also covers the bumper reflectors, so the boxes would put the halos too far in / low
     glow: {
-      front: { color: 0xe4eeff, opacity: 0.95, size: [0.9, 0.45], at: [0.62, 0.77, -2.06], offset: 0.07 },
+      front: { color: 0xe4eeff, opacity: 0.95, size: [0.66, 0.32], at: [0.569, 0.741, -2.079], offset: 0.018 },
       flare: { color: 0x9cc4ff, opacity: 0.95, size: [2.4, 1.3], offset: 0.1 },
-      rear: { color: 0xff2032, opacity: 0.7, size: [0.75, 0.32], at: [0.64, 0.92, 2.17], offset: 0.06 },
+      rear: { color: 0xff2032, opacity: 0.7, size: [0.56, 0.27], at: [0.73, 0.908, 2.182], offset: 0.014 },
     },
   },
 

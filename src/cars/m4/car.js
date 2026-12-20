@@ -35,17 +35,19 @@ export default {
     plate: { front: { y: 0.3 }, rear: { y: 0.53 } },
     // Rim colour (src/cars/rims.js): tyres and rims are one textured material, so only the
     // inner 72 % of the wheel (the rim) is painted
-    rims: { reach: 0.72 },
-    url: `${BASE}models/bmw-m4.glb`,
+    rims: { reach: 0.72, factoryColor: 0x858992 },
+    paintTrim: 'm4car_bodykit1.006',
+    satinTrim: /m4car_grill|bodykit_plast/,
+    url: `${BASE}models/bmw-m4.glb?v=df60604a3f`,
     length: 4.8,
     head: { day: 0.5, night: 1.8, highBeam: 3.5 },
     tail: { day: 0.35, night: 1.2, brake: 3.2 },
     lamps: [{ match: /^emissive$/, role: 'head', emissive: 0xffffff, intensity: 0.5 }],
     // Lamp positions measured on the model (laser headlights / OLED taillights)
     glow: {
-      front: { color: 0xffea70, opacity: 0.95, size: [0.95, 0.45], at: [0.68, 0.65, -2.25], offset: 0.05 },
+      front: { color: 0xffea70, opacity: 0.95, size: [0.66, 0.32], at: [0.675, 0.64, -2.12], offset: 0.018 },
       flare: { color: 0xfff4c0, opacity: 0.95, size: [2.4, 1.3], offset: 0.08 },
-      rear: { color: 0xff182c, opacity: 0.85, size: [0.85, 0.45], at: [0.68, 0.72, 2.25], offset: 0.05 },
+      rear: { color: 0xff182c, opacity: 0.85, size: [0.56, 0.27], at: [0.61, 0.82, 2.18], offset: 0.014 },
     },
   },
 

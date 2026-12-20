@@ -32,7 +32,7 @@ export default {
   exterior: {
     // Number plates (src/cars/plate.js): heights in m above the ground
     plate: { front: { y: 0.5 }, rear: { y: 0.78 } },
-    url: `${BASE}models/passat-b5.glb`,
+    url: `${BASE}models/passat-b5.glb?v=55a9a4b0cd`,
     length: 4.7,
     head: { day: 0.5, night: 1.6, highBeam: 3.2 },
     tail: { day: 0.35, night: 1.1, brake: 3.0 },
@@ -41,9 +41,9 @@ export default {
       { match: /^tailLight$/, role: 'tail', color: 0x3a0006, emissive: 0xff1428, removeMap: true, box: 'tail' },
     ],
     glow: {
-      front: { color: 0xe4eeff, opacity: 0.95, size: [0.9, 0.45], from: 'head', inset: 0.2, offset: 0.06 },
+      front: { color: 0xe4eeff, opacity: 0.95, size: [0.66, 0.32], at: [0.563, 0.705, -2.177], offset: 0.018 },
       flare: { color: 0x9cc4ff, opacity: 0.95, size: [2.4, 1.3], offset: 0.1 },
-      rear: { color: 0xff2032, opacity: 0.75, size: [0.8, 0.4], from: 'tail', inset: 0.2, offset: 0.05 },
+      rear: { color: 0xff2032, opacity: 0.75, size: [0.56, 0.27], at: [0.698, 0.801, 2.194], offset: 0.014 },
     },
   },
 

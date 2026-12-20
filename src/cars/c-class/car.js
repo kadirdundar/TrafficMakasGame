@@ -45,7 +45,7 @@ export default {
   exterior: {
     // Number plates (src/cars/plate.js): heights in m above the ground
     plate: { front: { y: 0.36 }, rear: { y: 0.52 } },
-    url: `${BASE}models/c-class.glb`,
+    url: `${BASE}models/c-class.glb?v=5ba1fbc43e`,
     length: 4.79,
     // Metallic paint under clearcoat (the defaults are a satin finish)
     envMapIntensity: 1.0,
@@ -68,9 +68,9 @@ export default {
     // The tail material also covers the bumper reflectors, so the rear halo sits at the lamp
     // centre measured on the model (lamp x 0.30-0.81, y 0.78-0.94, rear face z 2.27)
     glow: {
-      front: { color: 0xe4eeff, opacity: 0.95, size: [1.0, 0.5], from: 'head', inset: 0.2, offset: 0.07 },
+      front: { color: 0xe4eeff, opacity: 0.95, size: [0.66, 0.32], at: [0.749, 0.618, -2.03], offset: 0.018 },
       flare: { color: 0x9cc4ff, opacity: 0.95, size: [2.4, 1.3], offset: 0.1 },
-      rear: { color: 0xff2032, opacity: 0.75, size: [0.75, 0.36], at: [0.6, 0.86, 2.24], offset: 0.05 },
+      rear: { color: 0xff2032, opacity: 0.75, size: [0.56, 0.27], at: [0.643, 0.871, 2.295], offset: 0.014 },
     },
   },
 

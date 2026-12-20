@@ -31,7 +31,7 @@ export default {
   exterior: {
     // Number plates (src/cars/plate.js): heights in m above the ground
     plate: { front: { y: 0.37 }, rear: { y: 0.815 } },
-    url: `${BASE}models/focus.glb`,
+    url: `${BASE}models/focus.glb?v=bf2bf14e44`,
     length: 4.48,
     head: { day: 0.5, night: 1.6, highBeam: 3.2 },
     // The whole lamp cluster lights up (no separate brake section): a softer brake keeps it red
@@ -47,9 +47,9 @@ export default {
     // Halo quads; `from` a lamp box (x inset from its outer edge) or a fixed `at` point
     glow: {
       // headLight also holds the fog lamps low in the bumper: halo measured on the headlight
-      front: { color: 0xe4eeff, opacity: 0.95, size: [1.0, 0.5], at: [0.6, 0.74, -1.88], offset: 0.07 },
+      front: { color: 0xe4eeff, opacity: 0.95, size: [0.66, 0.32], at: [0.651, 0.696, -2.031], offset: 0.018 },
       flare: { color: 0x9cc4ff, opacity: 0.95, size: [2.4, 1.3], offset: 0.1 },
-      rear: { color: 0xff2032, opacity: 0.7, size: [0.85, 0.45], from: 'tail', inset: 0.25, offset: 0.06 },
+      rear: { color: 0xff2032, opacity: 0.7, size: [0.56, 0.27], at: [0.631, 0.776, 2.057], offset: 0.014 },
     },
   },
 

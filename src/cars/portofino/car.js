@@ -34,7 +34,7 @@ export default {
   },
 
   exterior: {
-    url: `${BASE}models/portofino.glb`,
+    url: `${BASE}models/portofino.glb?v=9283048c98`,
     length: 4.586,
     // Number plates (src/cars/plate.js), metres above the ground: the rear bumper's recess
     // (ray-measured 0.50-0.67) and the plate mount under the grille
@@ -54,11 +54,11 @@ export default {
     glow: {
       // The headLight box runs back along the wings (side repeaters) and put the halo off the
       // car's corner; ray-measured lamp face: x 0.46-0.80, 0.58-0.76 m up
-      front: { color: 0xe4eeff, opacity: 0.6, size: [0.6, 0.3], at: [0.64, 0.65, -1.95], offset: 0.07 },
+      front: { color: 0xe4eeff, opacity: 0.6, size: [0.66, 0.32], at: [0.718, 0.655, -2.005], offset: 0.018 },
       flare: { color: 0x9cc4ff, opacity: 0.7, size: [1.8, 1.0], offset: 0.1 },
       // The tail material also covers the bumper reflectors; ray-measured round lamp: x 0.68-0.84,
       // 0.76-0.90 m up
-      rear: { color: 0xff2032, opacity: 0.7, size: [0.4, 0.3], at: [0.76, 0.83, 2.05], offset: 0.06 },
+      rear: { color: 0xff2032, opacity: 0.7, size: [0.56, 0.27], at: [0.748, 0.846, 2.123], offset: 0.014 },
     },
   },
 

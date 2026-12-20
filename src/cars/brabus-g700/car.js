@@ -31,7 +31,7 @@ export default {
   exterior: {
     // Number plates (src/cars/plate.js): heights in m above the ground
     plate: { front: { y: 0.5 }, rear: { y: 0.46 } },
-    url: `${BASE}models/brabus-g700.glb`,
+    url: `${BASE}models/brabus-g700.glb?v=214258d285`,
     length: 4.87,
     // Stealth matte finish: low reflection, diffuse matte surface without harsh mirror glares
     envMapIntensity: 0.35,
@@ -50,9 +50,9 @@ export default {
       { match: /^tailLightRoof$/, role: 'tail', color: 0x3a0006, emissive: 0xff1428 },
     ],
     glow: {
-      front: { color: 0xe4eeff, opacity: 0.95, size: [0.85, 0.85], from: 'head', inset: 0.05, offset: 0.07 },
+      front: { color: 0xe4eeff, opacity: 0.95, size: [0.66, 0.32], at: [0.651, 0.791, -2.171], offset: 0.018 },
       flare: { color: 0x9cc4ff, opacity: 0.95, size: [2.2, 1.2], offset: 0.1 },
-      rear: { color: 0xff2032, opacity: 0.75, size: [0.65, 0.35], from: 'tail', inset: 0.05, offset: 0.06 },
+      rear: { color: 0xff2032, opacity: 0.75, size: [0.56, 0.27], at: [0.786, 0.631, 2.117], offset: 0.014 },
     },
   },
 

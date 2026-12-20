@@ -148,6 +148,14 @@ export function createRimPaint(model, cfg = {}) {
     mesh.parent.add(rims);
     if (cfg.spin !== false) spinRims(rims, wheels, wheelSpin);
     const mat = rims.material;
+    // The tyre keeps its original map. Record the rim finish before saving
+    // the factory preset so resetting a custom colour restores it too.
+    if (cfg.factoryColor != null) {
+      mat.map = null;
+      mat.color.set(cfg.factoryColor);
+      mat.metalness = 0.74;
+      mat.roughness = 0.32;
+    }
     painted.push({
       mat,
       factory: { color: mat.color.clone(), map: mat.map, metalness: mat.metalness, roughness: mat.roughness },

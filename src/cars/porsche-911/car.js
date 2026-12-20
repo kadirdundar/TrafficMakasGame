@@ -36,7 +36,7 @@ export default {
     // Rim colour (src/cars/rims.js): the spokes share a textured material with the calipers
     // behind them, and 'rim' also holds the tyre: paint the outer face, inside the rim's radius
     rims: { materials: ['caliper', 'rim'], reach: 0.82, outer: 0.07 },
-    url: `${BASE}models/porsche-911.glb`,
+    url: `${BASE}models/porsche-911.glb?v=11cc08f662`,
     length: 4.52,
     head: { day: 0.5, night: 1.6, highBeam: 3.2 },
     tail: { day: 0.35, night: 1.1, brake: 3.0 },
@@ -45,9 +45,9 @@ export default {
       { match: /^tailLight$/, role: 'tail', color: 0x3a0006, emissive: 0xff1428, removeMap: true, box: 'tail' },
     ],
     glow: {
-      front: { color: 0xe4eeff, opacity: 0.95, size: [0.95, 0.48], from: 'head', inset: 0.23, offset: 0.06 },
+      front: { color: 0xe4eeff, opacity: 0.95, size: [0.66, 0.32], at: [0.699, 0.697, -2.033], offset: 0.018 },
       flare: { color: 0x9cc4ff, opacity: 0.95, size: [2.4, 1.3], offset: 0.1 },
-      rear: { color: 0xff2032, opacity: 0.85, size: [0.85, 0.35], from: 'tail', inset: 0.15, offset: 0.05 },
+      rear: { color: 0xff2032, opacity: 0.85, size: [0.56, 0.27], at: [0.717, 0.73, 2.086], offset: 0.014 },
     },
   },
 

@@ -32,7 +32,7 @@ export default {
     rims: { materials: ['silver', 'chrome'] },
     // Number plates (src/cars/plate.js): ours take the place of the model's own
     plate: { replace: 'plate' },
-    url: `${BASE}models/amg-gt.glb`,
+    url: `${BASE}models/amg-gt.glb?v=d01a7e4024`,
     length: 4.54,
     head: { day: 0.5, night: 1.6, highBeam: 3.2 },
     tail: { day: 0.35, night: 1.1, brake: 3.0 },
@@ -44,9 +44,9 @@ export default {
       { match: /^tailLight1$/, role: 'tail', color: 0x3a0006, emissive: 0xff1428, box: 'tail' },
     ],
     glow: {
-      front: { color: 0xe4eeff, opacity: 0.95, size: [1.0, 0.5], from: 'head', inset: 0.2, offset: 0.07 },
+      front: { color: 0xe4eeff, opacity: 0.95, size: [0.66, 0.32], at: [0.71, 0.605, -1.96], offset: 0.018 },
       flare: { color: 0x9cc4ff, opacity: 0.95, size: [2.4, 1.3], offset: 0.1 },
-      rear: { color: 0xff2032, opacity: 0.7, size: [0.85, 0.45], from: 'tail', inset: 0.25, offset: 0.06 },
+      rear: { color: 0xff2032, opacity: 0.7, size: [0.56, 0.27], at: [0.57, 0.735, 2.098], offset: 0.014 },
     },
   },
 

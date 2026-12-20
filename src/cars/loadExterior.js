@@ -34,6 +34,15 @@ const SURFACE_FINISH = [
 ];
 const MATTE_FINISH = { minRoughness: 0.62, maxMetalness: 0.3, env: 0.25 };
 
+// On baked lamp meshes RGB masks the emitted light instead of tinting the
+// unlit lens. Keep the stock intensities for braking and high beams.
+function useLensMask(shader) {
+  shader.fragmentShader = shader.fragmentShader.replace(
+    '#include <color_fragment>',
+    'totalEmissiveRadiance *= vColor.rgb;'
+  );
+}
+
 function glowQuads(points, w, h, facingFront, material) {
   const geos = points.map(([x, y, z]) => {
     const g = new THREE.PlaneGeometry(w, h);
@@ -110,7 +119,7 @@ export async function loadExterior(cfg, { paintHex = 0xd6182c, plainGlass = fals
       mat.opacity = Math.min(mat.opacity, 0.45);
       mat.depthWrite = false;
     }
-    if (name === paintName) {
+    if (name === paintName || name === cfg.paintTrim) {
       // Baked ambient occlusion (vertex colours, convert.mjs → exterior.ao) carries over to the paint
       if (o.geometry.attributes.color) bodyMat.vertexColors = true;
       o.material = bodyMat;
@@ -118,6 +127,7 @@ export async function loadExterior(cfg, { paintHex = 0xd6182c, plainGlass = fals
     }
     const rule = cfg.lamps?.find((r) => r.match.test(name));
     if (rule) {
+      if (mat.vertexColors && o.geometry.attributes.color) mat.onBeforeCompile = useLensMask;
       if (rule.removeMap) mat.map = null;
       if (rule.color !== undefined) mat.color.set(rule.color);
       if (rule.emissive !== undefined) mat.emissive.set(rule.emissive);
@@ -145,6 +155,10 @@ export async function loadExterior(cfg, { paintHex = 0xd6182c, plainGlass = fals
         mat.clearcoatRoughness = Math.max(mat.clearcoatRoughness || 0.6, 0.6);
       }
       if ('envMapIntensity' in mat) mat.envMapIntensity = finish.env;
+      if (cfg.satinTrim?.test(name)) {
+        mat.roughness = 0.38;
+        mat.envMapIntensity = 0.52;
+      }
       mat.needsUpdate = true;
     }
   });

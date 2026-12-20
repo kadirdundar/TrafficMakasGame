@@ -33,7 +33,7 @@ export default {
     plate: { front: { y: 0.38 }, rear: { y: 0.49 } },
     // Rim colour (src/cars/rims.js): the rims share 'chrome' with the window trim
     rims: { materials: ['chrome'] },
-    url: `${BASE}models/audi-a8.glb`,
+    url: `${BASE}models/audi-a8.glb?v=3071476bed`,
     length: 4.85,
     head: { day: 0.5, night: 1.6, highBeam: 3.2 },
     tail: { day: 0.35, night: 1.1, brake: 3.0 },
@@ -49,9 +49,9 @@ export default {
     ],
     // Halo quads; `from` a lamp box (x inset from its outer edge) or a fixed `at` point
     glow: {
-      front: { color: 0xe4eeff, opacity: 0.95, size: [1.1, 0.55], from: 'head', inset: 0.2, offset: 0.07 },
+      front: { color: 0xe4eeff, opacity: 0.95, size: [0.66, 0.32], at: [0.687, 0.613, -2.13], offset: 0.018 },
       flare: { color: 0x9cc4ff, opacity: 0.95, size: [2.4, 1.3], offset: 0.1 },
-      rear: { color: 0xff2032, opacity: 0.7, size: [0.85, 0.46], from: 'tail', inset: 0.25, offset: 0.06 },
+      rear: { color: 0xff2032, opacity: 0.7, size: [0.56, 0.27], at: [0.622, 0.803, 2.218], offset: 0.014 },
     },
   },
 

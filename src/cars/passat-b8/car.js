@@ -31,7 +31,7 @@ export default {
   exterior: {
     // Number plates (src/cars/plate.js): heights in m above the ground
     plate: { front: { y: 0.42 }, rear: { y: 0.72 } },
-    url: `${BASE}models/passat-b8.glb`,
+    url: `${BASE}models/passat-b8.glb?v=e7b4032fdc`,
     length: 4.77,
     // The chrome strip on the boot lid's edge reads as the edge and sinks the spoilers into it
     spoiler: { z: 2.25 },
@@ -46,9 +46,9 @@ export default {
     // Measured on the model (the lamp materials also hold the fog lamps and the third brake
     // light, so their bounding boxes miss the lamp centres)
     glow: {
-      front: { color: 0xe4eeff, opacity: 0.95, size: [0.95, 0.45], at: [0.68, 0.64, -2.135], offset: 0.06 },
+      front: { color: 0xe4eeff, opacity: 0.95, size: [0.66, 0.32], at: [0.64, 0.655, -2.11], offset: 0.018 },
       flare: { color: 0x9cc4ff, opacity: 0.95, size: [2.4, 1.3], offset: 0.1 },
-      rear: { color: 0xff2032, opacity: 0.8, size: [0.8, 0.38], at: [0.68, 0.825, 2.285], offset: 0.05 },
+      rear: { color: 0xff2032, opacity: 0.8, size: [0.56, 0.27], at: [0.58, 0.83, 2.225], offset: 0.014 },
     },
   },
 
