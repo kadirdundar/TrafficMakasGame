@@ -399,7 +399,7 @@ export function updatePhysics(g, dt, timings) {
 
   // 3. Gearbox & RPM from the car's own ratios (car.js → drivetrain). Shift points follow the
   //    pedal: off the gas it changes up early and cruises quietly (the A8 turns ~1,700 rpm at
-  //    120 km/h in 8th); holding the gas kicks down and revs each gear out to the redline.
+  //    120 km/h in 8th); full throttle holds gears longer until the final climb to top speed.
   const drivetrain = g.drivetrain;
   const shiftClockSec = performance.now() / 1000;
   if (shiftClockSec - g.lastShiftAt > drivetrain.shiftSec) {

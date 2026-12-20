@@ -1,3 +1,4 @@
+import { cruiseBlend } from './progression/drivetrain.js';
 import { loadEngineSamples } from './engineSamples.js';
 
 // Procedural Web Audio Synthesizer for Engine, Turbo, Horn, Makas Whoosh & Rain
@@ -520,8 +521,8 @@ export class SoundEngine {
       this.echoSends[group] = send;
     }
 
-    if (this.cabinFilter) {
-      this.cabinFilter.connect(this.echoSends.engine);
+    if (this.engineGain) {
+      this.engineGain.connect(this.echoSends.engine);
       this.tunnelDelay.connect(filter);
       filter.connect(feedback);
       feedback.connect(this.tunnelDelay);
@@ -664,12 +665,14 @@ export class SoundEngine {
     const rpmNorm = clamp01((r - idleRpm) / (redline - idleRpm));
     const speedNorm = clamp01(speedKmh / 260);
 
-    // Load follows the pedal with a little lag (a downshift blip snaps it open for a moment);
-    // boost builds more slowly (turbo spool)
+    // As the car settles at top speed, soften sustained harmonics and turbo hiss.
+    // Pitch still follows real revs, and only the pedal can trigger lift-off sounds.
+    const cruise = cruiseBlend(speedKmh, this.engine.maxSpeed);
+    const sustainedLoad = throttle * (1 - 0.42 * cruise);
     const blipping = now < this.blipUntil;
-    const loadTarget = blipping ? Math.max(throttle, 0.9) : throttle;
+    const loadTarget = blipping ? Math.max(throttle, 0.9) : sustainedLoad;
     this.load += (loadTarget - this.load) * Math.min(1, dt * (blipping ? 30 : 4));
-    const boostTarget = throttle * clamp01((r - 1600) / 2400);
+    const boostTarget = sustainedLoad * clamp01((r - 1600) / 2400);
     this.boost += (boostTarget - this.boost) * Math.min(1, dt * (boostTarget > this.boost ? 2 : 5));
     this.updateLiftOff(now, dt, pedal, rpmNorm, open);
 
@@ -690,7 +693,7 @@ export class SoundEngine {
     // further into the shaper (more harmonics) and the cabin filter opens up with revs and load
     this.driveGain.gain.setTargetAtTime((0.24 + this.load * 0.08) * (1 + open * 2.2), now, 0.06);
     this.cabinFilter.frequency.setTargetAtTime(
-      (145 + rpmNorm * 115 + this.load * 135) * (1 + open * (2 + rpmNorm * 5)),
+      (145 + rpmNorm * 115 + this.load * 135) * (1 + open * (2 + rpmNorm * 5)) * (1 - 0.25 * cruise * open),
       now,
       0.08
     );
@@ -698,7 +701,7 @@ export class SoundEngine {
     // Executive cabin sound volume: quiet, calming, and never loud or raspy
     const shiftLevel = now < this.shiftDipUntil ? this.shiftDipLevel : 1;
     const engineVol =
-      (0.016 + rpmNorm * 0.022 + this.load * 0.026) * (1 + open * 1.3) * shiftLevel;
+      (0.016 + rpmNorm * 0.022 + this.load * 0.026) * (1 + open * 1.3) * shiftLevel * (1 - 0.22 * cruise);
     this.engineGain.gain.setTargetAtTime(engineVol, now, 0.06);
 
     // Muted turbo breath (heavily insulated Hot-V turbos, no boy-racer whistle)

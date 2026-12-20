@@ -41,8 +41,28 @@ export const DEFAULT_CHASSIS = Object.freeze({
   pitch: 1,
 });
 
-export function resolveDrivetrain(car) {
-  return { ...DEFAULT_DRIVETRAIN, ...car?.drivetrain };
+export function resolveDrivetrain(car, maxSpeed = car?.performance?.topSpeed) {
+  const drivetrain = { ...DEFAULT_DRIVETRAIN, ...car?.drivetrain, maxSpeed };
+  // Keep some revs in reserve even when upgrades or classic mode raise the speed limit.
+  // Only lengthen short top gears, leaving the launch and intermediate ratios intact.
+  const top = drivetrain.gears.length;
+  if (maxSpeed > 0 && top > 1) {
+    const limit = drivetrain.redline * 0.72;
+    const rpm = rpmInGear(drivetrain, maxSpeed, top);
+    if (rpm > limit) {
+      drivetrain.gears = drivetrain.gears.slice();
+      drivetrain.gears[top - 1] *= limit / rpm;
+    }
+  }
+  return drivetrain;
+}
+
+// Ease into cruising as acceleration tails off over the last 25 km/h.
+// Finish before the limiter so small speed losses don't trigger a kickdown.
+export function cruiseBlend(speedKmh, maxSpeed) {
+  if (!maxSpeed) return 0;
+  const t = Math.min(1, Math.max(0, (speedKmh - maxSpeed + 30) / 25));
+  return t * t * (3 - 2 * t);
 }
 
 export function resolveChassis(car) {
@@ -62,9 +82,10 @@ export function rpmInGear(drivetrain, speedKmh, gear) {
 // one gear at a time to keep the revs up, and does not change up again until the brake is off.
 export function nextGear(drivetrain, speedKmh, gear, throttle, brake = 0) {
   const top = drivetrain.gears.length;
-  const upshiftRpm = drivetrain.cruiseShiftRpm + throttle * (drivetrain.redline * 0.93 - drivetrain.cruiseShiftRpm);
+  const shiftThrottle = throttle * (1 - 0.68 * cruiseBlend(speedKmh, drivetrain.maxSpeed));
+  const upshiftRpm = drivetrain.cruiseShiftRpm + shiftThrottle * (drivetrain.redline * 0.93 - drivetrain.cruiseShiftRpm);
   const braking = brake > 0.15 && drivetrain.brakeShiftRpm > 0;
-  const kickdownRpm = 1150 + throttle * drivetrain.redline * 0.34;
+  const kickdownRpm = 1150 + (braking ? throttle : shiftThrottle) * drivetrain.redline * 0.34;
   const downshiftRpm = braking ? Math.max(kickdownRpm, drivetrain.brakeShiftRpm) : kickdownRpm;
   // The lower gear must not land past this many revs
   const ceilingRpm = braking ? drivetrain.redline * 0.8 : upshiftRpm - 300;

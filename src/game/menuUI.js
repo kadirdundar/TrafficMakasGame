@@ -463,7 +463,7 @@ export class MenuUIController {
       ? resolvePhysics(carStats(car, g.profile.levels(car.id), parts))
       : CLASSIC_PHYSICS;
     // Gearbox, engine sound and body of this car (src/progression/drivetrain.js)
-    g.drivetrain = resolveDrivetrain(car);
+    g.drivetrain = resolveDrivetrain(car, g.carPhysics.maxSpeed);
     g.chassis = resolveChassis(car);
     g.gear = Math.min(g.gear, g.drivetrain.gears.length);
     g.sound.setEngineProfile(g.drivetrain);
