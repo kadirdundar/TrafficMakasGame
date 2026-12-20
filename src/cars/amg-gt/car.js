@@ -52,7 +52,9 @@ export default {
 
   // Built by convert.mjs → cockpit; points measured on /tools/model-preview/lab.html?car=amg-gt
   cockpit: {
-    modelUrl: `${BASE}models/amg-gt-cockpit.glb`,
+    modelUrl: `${BASE}models/amg-gt-cockpit.glb?v=65bae37581`,
+    bakedTrim: true,
+    cabinNightGlow: 0.135,
     cluster: 'mercedes', // two dials + AMG lettering (src/cockpit.js → drawVirtualCockpitScreen)
     scale: 1,
     defaultEye: [-0.416, 1.03, 0.6],
@@ -60,11 +62,15 @@ export default {
     steerSign: -1,
     softMaterials: new Set(['interior']),
     finishes: {
-      interior: 'leather',
+      interior: { finish: 'leather', depth: 0.00013, tile: 0.024 },
       black_matt: 'plastic',
-      black_shiny: 'gloss', // vent insides, console, mirror housings
-      chrome: 'satin', // spokes, vent rings, door pulls
-      carbon: { roughness: 0.3 },
+      ventTrim: { roughness: 0.84, metalness: 0.0 }, // vent insides, console, mirror housings
+      alloy: { color: 0x9da1a8, roughness: 0.45, metalness: 0.49 }, // spokes, vent rings, door pulls
+      weave: { roughness: 0.46, metalness: 0.2 },
+      tex1: { roughness: 0.62 },
+      tex2: { roughness: 0.62 },
+      tex6: { roughness: 0.58 },
+      tex7: { roughness: 0.58 },
     },
     // Body panels seen from the seat (hood, door tops): dark metallic paint
     paintMaterials: new Set(['body']),
