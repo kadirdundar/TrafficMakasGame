@@ -54,7 +54,8 @@ export default {
   },
 
   cockpit: {
-    modelUrl: `${BASE}models/focus-cockpit.glb`,
+    modelUrl: `${BASE}models/focus-cockpit.glb?v=ede8f1fb8f`,
+    bakedTrim: true,
     cluster: 'ford',
     scale: 1,
     defaultEye: [-0.377, 1.16, 0.04],
@@ -92,6 +93,6 @@ export default {
     wiperLen: 0.6,
     floor: null,
     // The silver trims glow white at night at the default 0.22
-    cabinNightGlow: 0.12,
+    cabinNightGlow: 0.047,
   },
 };

@@ -335,6 +335,8 @@ export async function loadCockpit3D({ carType, eyeAnchor, mirrorTexture, paintSc
   // Body panels low in the cabin (sills, the shell behind the pedals) are in its shade too,
   // however much sky the paint would reflect
   patchCabinMaterial(paintMat, { occlusion });
+  // The baked wheel and console face the driver. They need no oblique filtering.
+  const trim = cfg.bakedTrim;
   const cabinMats = new Set();
   const finished = new Map(); // material → its grain uniforms (or null)
   model.traverse((o) => {
@@ -363,11 +365,15 @@ export async function loadCockpit3D({ carType, eyeAnchor, mirrorTexture, paintSc
     // What the surface is made of: its gloss and, for leather, plastic and cloth, a fine grain
     // (cabinFinish.js). A material shared by several meshes is set up once.
     if (!finished.has(o.material)) {
-      const finish = resolveFinish(cfg.finishes?.[o.material.name]);
+      const surface = cfg.finishes?.[o.material.name];
+      const finish = trim && (surface === 'leather' || surface === 'plastic')
+        ? { roughness: 0.7, metalness: 0.01 }
+        : resolveFinish(surface);
       finished.set(o.material, finish ? applyFinish(o.material, finish) : null);
       patchCabinMaterial(o.material, { occlusion, grain: finished.get(o.material), litByMap: !!o.material.map });
     }
     if (o.geometry.attributes.color) finishBakedTrim(o.material);
+    if (trim) applyBakedTrim(o.material, key);
     if (o.material.map) {
       o.material.emissive.set(0xffffff);
       o.material.emissiveMap = null; // patchCabinMaterial reuses the diffuse sample
@@ -456,8 +462,43 @@ export async function loadCockpit3D({ carType, eyeAnchor, mirrorTexture, paintSc
         lastNight = level;
         cabinLight.intensity = 1.3 + (0.15 - 1.3) * level;
         const glow = cfg.cabinNightGlow ?? CABIN_NIGHT_GLOW;
-        cabinMats.forEach((m) => (m.emissiveIntensity = 0.05 + (glow - 0.05) * level));
+        cabinMats.forEach((m) => {
+          if (trim && m.name === 'RadioTrim') m.emissiveIntensity = 0.14 + 0.14 * level;
+          else if (trim && m.name === 'Handwheel') m.emissiveIntensity = 0.04 + 0.045 * level;
+          else m.emissiveIntensity = 0.05 + (glow - 0.05) * level;
+        });
       }
     },
   };
+}
+
+function applyBakedTrim(m, key) {
+  const name = m.name;
+  if (name === 'Handwheel') {
+    m.roughness = 0.63;
+    m.metalness = 0.015;
+    m.envMapIntensity = 0.58;
+    m.map.anisotropy = 1;
+  } else if (name === 'RadioTrim') {
+    m.map.anisotropy = 1;
+    m.side = THREE.FrontSide;
+    m.roughness = 0.8;
+    m.metalness = 0;
+    m.envMapIntensity = 0.08;
+    m.color.setScalar(0.52);
+  } else if (name === 'chrome') {
+    m.roughness = 0.38;
+    m.metalness = 0.57;
+  } else if (key === 'passat-b8' && name === 'interior') {
+    m.color.setRGB(0.036, 0.034, 0.033);
+  } else if (key === 'passat-b8' && name === 'negru') {
+    m.color.setRGB(0.011, 0.013, 0.017);
+  } else if (key === 'focus' && (name === 'interior.001' || name === 'interior')) {
+    m.color.setScalar(0.37);
+    m.metalness = 0.27;
+    m.roughness = 0.48;
+  } else if (/Salon|interior[.][457]|BlackPlastic/.test(name)) {
+    m.roughness = 0.67;
+    m.envMapIntensity = 0.58;
+  }
 }

@@ -48,7 +48,9 @@ export default {
   },
 
   cockpit: {
-    modelUrl: `${BASE}models/passat-b5-cockpit.glb`,
+    modelUrl: `${BASE}models/passat-b5-cockpit.glb?v=ae4fc06c74`,
+    bakedTrim: true,
+    cabinNightGlow: 0.047,
     cluster: 'vw',
     scale: 1,
     defaultEye: [-0.37, 0.367, 0.057],
