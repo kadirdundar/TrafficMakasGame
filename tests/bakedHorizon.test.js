@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import sharp from 'sharp';
-import { RepeatWrapping, SRGBColorSpace } from 'three';
+import { readFile } from 'node:fs/promises';
+import { CompressedTexture, RepeatWrapping, SRGBColorSpace } from 'three';
 import { loadHorizon } from '../src/bakedSurfaces.js';
 import { createHorizon } from '../src/coastalRoute.js';
 import { HighwayWorld } from '../src/world.js';
@@ -56,4 +57,31 @@ test('invalid or unavailable panorama leaves the fallback available', async t =>
   assert.equal(await loadHorizon(), null);
   globalThis.Image = class { async decode() { this.naturalWidth = 2048; this.naturalHeight = 192; } };
   assert.equal(await loadHorizon(), null);
+});
+
+test('compressed coast atlas has three rows and a complete mip chain', async () => {
+  const file = await readFile('src/surfaces/bogaz.ktx2');
+  assert.equal(file.toString('ascii', 1, 7), 'KTX 20');
+  assert.deepEqual([20, 24, 40].map(offset => file.readUInt32LE(offset)), [3072, 864, 12]);
+});
+
+test('compressed horizon releases the fallback and survives a road layout rebuild', () => {
+  const world = Object.create(HighwayWorld.prototype);
+  const assets = world._sceneryDisposables = new Set();
+  const keep = asset => { assets.add(asset); return asset; };
+  world.horizon = createHorizon(keep, true, { width: 2048, height: 576 });
+  const oldMap = world.horizon.material.map;
+  let disposed = false;
+  oldMap.addEventListener('dispose', () => { disposed = true; });
+  const map = new CompressedTexture([], 3072, 864);
+  world.installHorizon(map);
+  assert.ok(disposed && !assets.has(oldMap) && assets.has(map));
+  assert.equal(world.horizon.material.map, map);
+  assert.equal(map.wrapS, RepeatWrapping);
+  assert.equal(map.colorSpace, SRGBColorSpace);
+  for (const item of assets) item.dispose();
+  assets.clear();
+  const rebuilt = createHorizon(keep, true, world.bakedHorizon);
+  assert.equal(rebuilt.material.map, map);
+  assert.ok(assets.has(map));
 });

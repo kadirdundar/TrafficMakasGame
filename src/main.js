@@ -117,7 +117,7 @@ class OtobanMakasGame {
     this.enhanced = !graphics.has('classic');
     this.resolution = new DriveResolution(graphics.has('adaptive'));
     const surfaces = loadSurfaces();
-    const horizon = this.enhanced ? loadHorizon() : null;
+    const horizon = this.enhanced ? loadHorizon(this.renderer) : null;
     this.world = new HighwayWorld(this.scene, this.enhanced);
     this.cockpit = new CarCockpit(this.renderer);
     this.scene.add(this.cockpit.group);

@@ -186,9 +186,9 @@ function fallbackHorizon(enhanced) {
   return canvas;
 }
 
-// Both sources pack day, sunset and night into the same three 192 px rows.
+// Both sources pack day, sunset and night into the same three equal-height rows.
 export function createHorizon(keep, enhanced, panorama) {
-  const map = keep(new THREE.Texture(panorama ?? fallbackHorizon(enhanced)));
+  const map = keep(panorama?.isCompressedTexture ? panorama : new THREE.Texture(panorama ?? fallbackHorizon(enhanced)));
   map.needsUpdate = true;
   map.colorSpace = THREE.SRGBColorSpace;
   map.wrapS = THREE.RepeatWrapping;

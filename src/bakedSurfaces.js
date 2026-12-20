@@ -20,7 +20,22 @@ async function decodeSurface(url, width, height, priority = 'auto') {
 }
 
 // Keep this independent of the small road textures, even on a slow connection.
-export function loadHorizon() {
+export async function loadHorizon(renderer) {
+  // Avoid expanding the large atlas to RGBA on devices without block compression.
+  if (renderer?.capabilities.maxTextureSize >= 3072 && [
+    'WEBGL_compressed_texture_astc', 'EXT_texture_compression_bptc',
+    'WEBGL_compressed_texture_etc', 'WEBGL_compressed_texture_s3tc',
+  ].some(name => renderer.extensions.has(name))) {
+    try {
+      const { textureLoader } = await import('./gltfLoader.js');
+      const map = await textureLoader().loadAsync(new URL('./surfaces/bogaz.ktx2', import.meta.url).href);
+      if (map.isCompressedTexture && map.image.width === 3072 && map.image.height === 864 &&
+          map.mipmaps.length === 12) return map;
+      map.dispose();
+    } catch {
+      // Fall back to the smaller WebP if the file or Basis worker is unavailable.
+    }
+  }
   return decodeSurface(new URL('./surfaces/bogaz.webp', import.meta.url), 2048, 576, 'low');
 }
 

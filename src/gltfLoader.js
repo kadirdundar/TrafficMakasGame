@@ -12,7 +12,7 @@ import { textureRenderer } from './textureRenderer.js';
 let ktx2 = null;
 let loader = null;
 
-export function gltfLoader() {
+export function textureLoader() {
   if (!ktx2) {
     ktx2 = new KTX2Loader().setTranscoderPath(`${import.meta.env.BASE_URL}basis/`);
     if (textureRenderer) {
@@ -25,6 +25,10 @@ export function gltfLoader() {
       probe.forceContextLoss();
     }
   }
-  loader ??= new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).setKTX2Loader(ktx2);
+  return ktx2;
+}
+
+export function gltfLoader() {
+  loader ??= new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).setKTX2Loader(textureLoader());
   return loader;
 }

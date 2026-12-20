@@ -895,56 +895,71 @@ function drawHighwayGantryCanvas(ctx, textMain, textSub) {
 // Eight facades share the signs' material and draw batch. No individual window meshes.
 const FACADE_COUNT = 8;
 function drawFacade(ctx, style) {
-  const glass = style % 3 === 0;
-  const columns = glass ? 6 : 4;
-  const pitch = 108 / columns;
+  // Four matching pairs. Bake the shaded return wall into the second half
+  // of the strip so the boxes keep their depth without lighting each pixel.
+  const kind = style % 4;
+  const glass = kind === 0;
+  const columns = [7, 4, 5, 4][kind];
+  const pitch = 110 / columns;
+  const rect = (color, x, y, w, h) => {
+    ctx.fillStyle = color;
+    ctx.fillRect(x, y, w, h);
+  };
   const wall = ctx.createLinearGradient(0, 0, 0, 192);
-  wall.addColorStop(0, ['#8799af', '#9fabb2', '#78808c', '#667d95'][style % 4]);
-  wall.addColorStop(1, '#303c50');
-  ctx.fillStyle = wall;
-  ctx.fillRect(0, 0, 128, 192);
-  ctx.fillStyle = '#384657';
-  ctx.fillRect(0, 0, 128, 9);
-  ctx.fillRect(0, 174, 128, 18);
+  wall.addColorStop(0, ['#7a93a9', '#d9d7cf', '#afb8bb', '#c6c1ba'][kind]);
+  wall.addColorStop(1, ['#34475c', '#858b90', '#657382', '#797e88'][kind]);
+  rect(wall, 0, 0, 128, 192);
+  rect('#53606c', 0, 0, 128, 12);
+  rect('#e2e5e3', 0, 6, 128, 3);
   for (let floor = 0; floor < 10; floor++) {
-    const y = 13 + floor * 16;
-    ctx.fillStyle = 'rgba(12,21,32,0.35)';
-    ctx.fillRect(6, y - 2, 116, 2);
+    const y = 12 + floor * 16;
+    const reflection = ctx.createLinearGradient(0, y, 0, y + 14);
+    reflection.addColorStop(0, floor < 3 ? '#98b3c7' : '#67849e');
+    reflection.addColorStop(1, '#2c4357');
+    rect('rgba(18,29,46,.34)', 0, y, 128, 3);
     for (let col = 0; col < columns; col++) {
-      const x = 11 + col * pitch;
-      const w = pitch - (glass ? 2 : 7);
-      const h = glass ? 13 : 10;
-      // Stable occupancy when the road is rebuilt. Only lit rooms use warm colours, and
-      // few are lit (about 1 in 20), so the facades stay quiet at night.
+      const balcony = (kind === 1 && (col === 0 || col === 3)) ||
+        (kind === 3 && (col === 1 || col === 2));
+      const w = pitch - (glass ? 2 : balcony ? 1 : 6);
+      const x = 9 + col * pitch + (pitch - w) / 2;
+      const h = glass || balcony ? 13 : 10;
       const key = (style + 1) * 103 + floor * 23 + col * 7;
       const lit = (key * key + 17 * key + style) % 41 < 2;
-      ctx.fillStyle = lit ? (key % 2 ? '#f8c77f' : '#c99666') : ['#26384b', '#445973', '#243143'][key % 3];
-      ctx.fillRect(x, y, w, h);
-      ctx.fillStyle = 'rgba(13,23,34,0.55)';
-      ctx.fillRect(x + w * 0.55, y, 1, h);
-      ctx.fillRect(x, y, w, 2);
+      rect('#243344', x - 1, y + 1, w + 2, h + 1);
+      rect(lit ? (key % 2 ? '#f8c77f' : '#c99666') : reflection, x, y + 3, w, h - 2);
+      if (!lit && key % 3) rect('rgba(9,22,39,.34)', x, y + 3, w, h - 2);
+      if (!glass) rect('#425060', x + w * .56, y + 2, 1.5, h);
+      if (balcony) {
+        rect('#536576', x, y + 10, w, 6);
+        rect('#cbd5d8', x, y + 10, w, 1.5);
+        rect('#e4e6e4', x - 1, y + 14, w + 2, 2);
+      } else if (!glass) {
+        rect('#d7dce0', x - 1, y + 12, w + 2, 2);
+      }
     }
   }
+  if (kind === 2) rect('#516272', 62, 10, 4, 164);
+  if (style >= 4) rect('rgba(17,34,56,.32)', 0, 0, 128, 192);
 }
 
-function createRoadsideAtlas(signTexts, includeCity) {
+function createRoadsideAtlas(signTexts, includeCity, twoWay) {
   const canvas = document.createElement('canvas');
   canvas.width = 1024;
-  canvas.height = 768;
-  const rowCount = signTexts.length + (includeCity ? 1 : 0);
+  canvas.height = twoWay ? 96 : 768;
+  const rowCount = twoWay ? 1 : signTexts.length + (includeCity ? 1 : 0);
   const rowH = canvas.height / rowCount;
   const ctx = canvas.getContext('2d');
-  signTexts.forEach(([t1, t2], i) => {
+  if (!twoWay) signTexts.forEach(([t1, t2], i) => {
     ctx.save();
     ctx.translate(0, i * rowH);
     ctx.scale(1, rowH / 256);
     drawHighwayGantryCanvas(ctx, t1, t2);
     ctx.restore();
   });
-  for (let i = 0; includeCity && i < FACADE_COUNT; i++) {
+  for (let i = 0; (includeCity || twoWay) && i < FACADE_COUNT; i++) {
     ctx.save();
     ctx.translate(i * 128, canvas.height - rowH);
-    ctx.scale(1, rowH / 384);
+    ctx.scale(1, rowH / (twoWay ? 192 : 384));
     drawFacade(ctx, i);
     ctx.restore();
   }
@@ -965,11 +980,11 @@ function cityBlock(width, floors, style, atlas) {
   const { uv, normal } = geo.attributes;
   for (let i = 0; i < uv.count; i++) {
     const side = normal.getX(i) !== 0;
-    const tile = (style + (side ? 3 : 0)) % FACADE_COUNT;
+    const tile = style % 4 + (side ? 4 : 0);
     // Leave a gutter between atlas cells. Shorter blocks show fewer floors.
     const u = (tile + (6 + uv.getX(i) * 116) / 128) / FACADE_COUNT;
     const y = normal.getY(i) ? 6 : 6 + (1 - uv.getY(i)) * (floors * 16 + 6);
-    uv.setXY(i, u, (1 - y / 384) / atlas.rowCount);
+    uv.setXY(i, u, (1 - y / (atlas.rowCount === 1 ? 192 : 384)) / atlas.rowCount);
   }
   return geo;
 }
@@ -981,7 +996,7 @@ function shadeCity(material, atlas, night) {
     shader.fragmentShader = 'uniform float cityNight;\n' + shader.fragmentShader.replace(
       '#include <map_fragment>',
       `#include <map_fragment>
-      if (vMapUv.y < 0.125) {
+      if (vMapUv.y < ${atlas.rowCount === 1 ? '0.0' : '0.125'}) {
         diffuseColor.rgb *= mix(vec3(1.0), vec3(0.12, 0.17, 0.29), cityNight);
       } else if (vMapUv.y < ${(1 / atlas.rowCount).toFixed(7)}) {
         vec3 facade = diffuseColor.rgb;
@@ -1592,6 +1607,17 @@ export class HighwayWorld {
     this.bakedHorizon = image;
     if (!this.horizon) return;
     const map = this.horizon.material.map;
+    if (image.isCompressedTexture) {
+      if (map === image) return;
+      image.wrapS = THREE.RepeatWrapping;
+      image.colorSpace = THREE.SRGBColorSpace;
+      image.needsUpdate = true;
+      this.horizon.material.map = image;
+      this._sceneryDisposables.add(image);
+      this._sceneryDisposables.delete(map);
+      map.dispose();
+      return;
+    }
     map.image = image;
     map.needsUpdate = true;
   }
@@ -1927,7 +1953,7 @@ export class HighwayWorld {
       ['FSM KÖPRÜSÜ  •  LEVENT', 'HIZ SINIRI 120 KM/S  •  RADAR KONTROL'],
     ];
     const includeCity = this.roadMode === 'highway';
-    const gantryAtlas = createRoadsideAtlas(signTexts, includeCity);
+    const gantryAtlas = createRoadsideAtlas(signTexts, includeCity, twoWay);
     keep(gantryAtlas.tex);
     this.treeAtlas = includeCity ? gantryAtlas.tex : null;
     if (this.treeAtlas && this.bakedTrees) {
@@ -1936,10 +1962,9 @@ export class HighwayWorld {
     const gantrySignMat = keep(new THREE.MeshBasicMaterial({ map: gantryAtlas.tex }));
 
     this.cityNight = { value: this.nightLevel };
-    // Two-way roads have no overhead signs. Keep their silhouettes untextured
-    // so the renderer never has to upload the atlas just for buildings.
+    // Two-way roads only need the compact facade strip.
+    if (includeCity || twoWay) shadeCity(gantrySignMat, gantryAtlas, this.cityNight);
     if (includeCity) {
-      shadeCity(gantrySignMat, gantryAtlas, this.cityNight);
       this.horizon = createHorizon(keep, this.enhanced, this.bakedHorizon);
       this.suspensionBridge = createSuspensionBridge(half, keep);
       for (const mesh of [this.horizon, this.suspensionBridge]) {
@@ -1948,7 +1973,7 @@ export class HighwayWorld {
       }
       this.suspensionBridge.visible = false;
     }
-    const buildingMat = includeCity ? gantrySignMat : keep(new THREE.MeshStandardMaterial({
+    const buildingMat = includeCity || twoWay ? gantrySignMat : keep(new THREE.MeshStandardMaterial({
       color: 0x0d1320, roughness: 0.85,
     }));
 
@@ -2446,7 +2471,7 @@ export class HighwayWorld {
         const floors = 4 + ((id * 5 + i * i) % 7);
         const width = 9 + ((id * 3) % 8);
         const setback = 26 + ((id * 13 + i * i) % 26);
-        const block = cityBlock(width, floors, id, includeCity ? gantryAtlas : null);
+        const block = cityBlock(width, floors, id, includeCity || twoWay ? gantryAtlas : null);
         buildingParts.push(placed(block, side * setback, floors * 1.6 - 0.5, 0));
       }
 
@@ -2464,7 +2489,7 @@ export class HighwayWorld {
           coastParts.push(treePanel(i + 4, 1, 30 + i % 6).translate(0, 0, 7));
           if (i % 3 !== 1) {
             const floors = 2 + (i * 7) % 4;
-            const house = cityBlock(10 + i % 5, floors, i + 1, gantryAtlas);
+            const house = cityBlock(10 + i % 5, floors, i % 2 ? 1 : 3, gantryAtlas);
             coastParts.push(placed(house, 38 + i % 9, floors * 1.6 - .3, -3, 0, .12 * (i % 5 - 2)));
           }
         }
