@@ -92,6 +92,8 @@ export default {
     ],
     join: true,
     cleanAttributes: true,
+    // The shipped wheel is rebuilt afterwards in Blender at the same ~2.2k triangles (unseen
+    // faces dropped, high-poly normals and shade copied over): tools/blender/README.md
     simplify: { targetTris: 35000, maxError: 0.012 },
     maxTextureSize: 1024,
     webpQuality: 90,
