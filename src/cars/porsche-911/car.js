@@ -52,7 +52,7 @@ export default {
   },
 
   cockpit: {
-    modelUrl: `${BASE}models/porsche-911-cockpit.glb`,
+    modelUrl: `${BASE}models/porsche-911-cockpit.glb?v=b267e88b73`,
     cluster: 'porsche',
     scale: 1,
     defaultEye: [-0.345, 1.01, 0.42],

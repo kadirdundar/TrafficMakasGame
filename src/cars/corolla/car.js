@@ -53,7 +53,8 @@ export default {
   },
 
   cockpit: {
-    modelUrl: `${BASE}models/corolla-cockpit.glb`,
+    modelUrl: `${BASE}models/corolla-cockpit.glb?v=598ff95df5`,
+    bakedTrim: true,
     cluster: 'toyota',
     scale: 1,
     defaultEye: [-0.382, 1.152, -0.066],
@@ -62,7 +63,7 @@ export default {
     softMaterials: new Set(['fabric_high', 'seat_fabric', 'leather', 'dark_plastic_grainy', 'car_plastic_grainy_gray', 'carpet.002', 'M_dashboard', 'M_Steering_wheel']),
     // The centre stack is piano black; the rest keeps the model's own grain (normal maps)
     finishes: {
-      M_dashboard: { roughness: 0.25, metalness: 0.2 },
+      M_dashboard: { roughness: 0.45, metalness: 0.2 },
       M_Steering_wheel: { roughness: 0.6 },
       dark_plastic_grainy: { roughness: 0.68 },
     },

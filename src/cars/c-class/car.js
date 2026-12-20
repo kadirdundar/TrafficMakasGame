@@ -75,7 +75,7 @@ export default {
   },
 
   cockpit: {
-    modelUrl: `${BASE}models/c-class-cockpit.glb`,
+    modelUrl: `${BASE}models/c-class-cockpit.glb?v=6e9a678ce2`,
     cluster: 'mercedes',
     scale: 1,
     defaultEye: [-0.385, 1.189, 0.262],

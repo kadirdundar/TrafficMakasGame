@@ -50,7 +50,7 @@ export default {
   },
 
   cockpit: {
-    modelUrl: `${BASE}models/bmw-m4-cockpit.glb`,
+    modelUrl: `${BASE}models/bmw-m4-cockpit.glb?v=bc42751b52`,
     cluster: 'bmw',
     scale: 1.0,
     defaultEye: [-0.375, 1.14, 0.185],

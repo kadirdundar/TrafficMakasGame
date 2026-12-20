@@ -63,7 +63,7 @@ export default {
   },
 
   cockpit: {
-    modelUrl: `${BASE}models/portofino-cockpit.glb`,
+    modelUrl: `${BASE}models/portofino-cockpit.glb?v=d2a95fff83`,
     cluster: 'ferrari',
     scale: 1,
     defaultEye: [-0.369, 1.06, 0.494],

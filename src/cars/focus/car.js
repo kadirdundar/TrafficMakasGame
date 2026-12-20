@@ -54,7 +54,7 @@ export default {
   },
 
   cockpit: {
-    modelUrl: `${BASE}models/focus-cockpit.glb?v=ede8f1fb8f`,
+    modelUrl: `${BASE}models/focus-cockpit.glb?v=94d1ca8150`,
     bakedTrim: true,
     cluster: 'ford',
     scale: 1,

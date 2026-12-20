@@ -52,7 +52,7 @@ export default {
 
   // Built by convert.mjs → cockpit; points measured on /tools/model-preview/lab.html?car=amg-gt
   cockpit: {
-    modelUrl: `${BASE}models/amg-gt-cockpit.glb?v=65bae37581`,
+    modelUrl: `${BASE}models/amg-gt-cockpit.glb?v=45e5985f72`,
     bakedTrim: true,
     cabinNightGlow: 0.135,
     cluster: 'mercedes', // two dials + AMG lettering (src/cockpit.js → drawVirtualCockpitScreen)

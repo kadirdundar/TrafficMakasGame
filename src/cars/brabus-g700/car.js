@@ -58,7 +58,7 @@ export default {
 
   // Built by convert.mjs → cockpit; points measured on model
   cockpit: {
-    modelUrl: `${BASE}models/brabus-g700-cockpit.glb`,
+    modelUrl: `${BASE}models/brabus-g700-cockpit.glb?v=7427ad856e`,
     cluster: 'brabus', // two dials + BRABUS lettering (src/cockpit.js → drawVirtualCockpitScreen)
     scale: 1,
     defaultEye: [-0.842, 1.31, 3.48],

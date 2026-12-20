@@ -56,7 +56,7 @@ export default {
   },
 
   cockpit: {
-    modelUrl: `${BASE}models/a8-cockpit.glb`,
+    modelUrl: `${BASE}models/a8-cockpit.glb?v=1224a82821`,
     cluster: 'audi',
     scale: 1.0816,
     defaultEye: [-0.36, 0.33, -0.02],
