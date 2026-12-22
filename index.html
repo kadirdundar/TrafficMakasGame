@@ -14,8 +14,8 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="Otoban Makas" />
-  <script type="module" crossorigin src="./assets/index-CIdsy9yv.js"></script>
-  <link rel="stylesheet" crossorigin href="./assets/index-B8lT9Xwe.css">
+  <script type="module" crossorigin src="./assets/index-DPV5CLWl.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-eEXMMKRh.css">
 </head>
 <body>
   <!-- 3D WebGL Highway Canvas Container -->
@@ -26,147 +26,57 @@
 
   <!-- Flash / Damage / Near-Miss Screen Vignette -->
   <div id="screen-vignette" class="vignette"></div>
-  <!-- Windscreen cracks, one set per hit taken (main.js: updateDamageVisuals) -->
-  <!-- Points of the drift in progress, track only (main.js: updateDriftMeter) -->
-  <div id="drift-meter" class="drift-meter" aria-hidden="true"><small>DRIFT</small><strong id="drift-points">0</strong></div>
-  <!-- Speed and gear on screen while the chase camera hides the dashboard (main.js: updateHUD) -->
-  <div id="chase-speedo" class="chase-speedo" aria-hidden="true">
-    <strong id="chase-speed">0</strong><small>km/s</small><span id="chase-gear">D1</span>
+  <!-- Points of the drift in progress, track only (hud.js: updateDriftMeter) -->
+  <div id="drift-meter" class="readout drift-meter" aria-hidden="true"><small>Drift</small><strong id="drift-points">0</strong></div>
+  <!-- Speed and gear on screen while the chase camera hides the dashboard (hud.js: updateHUD) -->
+  <div id="chase-speedo" class="readout chase-speedo" aria-hidden="true">
+    <strong id="chase-speed">0</strong><small>km/sa</small><span id="chase-gear">D1</span>
   </div>
 
-  <!-- Top HUD Bar -->
-  <header id="hud-top" class="hud-top">
-    <div class="hud-stats">
-      <!-- One strip: score, hits the car can still take (3 knocks, a head-on counts double, and it
-           burns), drive time and distance -->
-      <div class="hud-strip">
-        <div class="hud-seg score-seg" title="Skor">
-          <span class="stat-label">SKOR</span>
-          <span id="hud-score" class="stat-value">0</span>
-        </div>
-        <div id="hud-damage-card" class="hud-seg damage-card" title="Araç dayanıklılığı: 3 darbede araç yanar, temiz sürüş tamir eder">
-          <div class="damage-pips"><i></i><i></i><i></i></div>
-        </div>
-        <div class="hud-seg" id="time-card" title="Sürüş Süresi">
-          <span id="hud-play-time" class="stat-value time-val">00:00</span>
-        </div>
-        <div class="hud-seg distance-row" id="distance-card" title="Kat Edilen Gerçek Yol Mesafesi">
-          <span id="hud-distance" class="stat-value distance-val">0.00</span>
-          <small class="distance-unit">KM</small>
-        </div>
-      </div>
-      <!-- Track Lap Timing Card (Visible in Track Mode) -->
-      <div id="hud-track-card" class="stat-card track-card hidden">
-        <span class="stat-label" id="hud-track-turn">İSTANBUL PARK</span>
-        <div class="track-hud-row">
-          <span id="hud-lap-badge" class="track-badge">TUR 1</span>
-          <span id="hud-lap-time" class="stat-value track-time">00:00.0</span>
-          <small id="hud-lap-best" class="track-best-label" title="En iyi tur süresi">EN İYİ: --:--</small>
-        </div>
-      </div>
+  <!-- Driving (src/game/driveUI.css): the numbers and notices on the left, the tools on the right.
+       The speed is on the car's own dashboard. -->
+  <header id="hud-top" class="dash">
+    <div class="dash-side">
+      <dl class="plate">
+        <div class="big"><dt>Skor</dt><dd id="hud-score">0</dd></div>
+        <div id="time-card"><dt>Süre</dt><dd id="hud-play-time">00:00</dd></div>
+        <div><dt>Yol</dt><dd><span id="hud-distance">0,0</span> km</dd></div>
+        <!-- Hits the car can still take: 3 knocks, a head-on counts double, and it burns -->
+        <div id="hud-damage-card" class="hits" title="Üç darbede araç yanar, temiz sürüş onarır"><dt>Araç</dt><dd><i></i><i></i><i></i></dd></div>
+      </dl>
+      <!-- Istanbul Park only -->
+      <dl id="hud-track-card" class="plate lap hidden">
+        <div><dt id="hud-track-turn">İstanbul Park</dt><dd><span id="hud-lap-badge">Tur 1</span> <b id="hud-lap-time">00:00.0</b></dd></div>
+        <div><dd id="hud-lap-best" class="best">En iyi --:--</dd></div>
+      </dl>
+      <div id="makas-feed" class="feed" aria-live="polite"></div>
     </div>
-
-    <!-- Quick Toolbar: camera, radio, sound and pause as icons. Weather, ambient LED and wipers
-         stay on their keys (T, L, V) and are hidden here. -->
-    <div class="hud-toolbar">
-      <button id="btn-weather" class="QuickBtn" title="Hava Durumu / Zaman (T)">
-        <span id="weather-icon">🌙</span>
-        <span id="weather-label" class="btn-text">Gece</span>
-      </button>
-      <button id="btn-ambient" class="QuickBtn" title="Kokpit Ambiyans LED Rengi (L)">
-        <span class="ambient-dot" id="ambient-dot"></span>
-        <span class="btn-text">Ambiyans</span>
-      </button>
-      <button id="btn-wipers" class="QuickBtn" title="Silecekleri Aç/Kapat (V)">
-        <span>🪥</span>
-        <span class="btn-text">Silecek</span>
-      </button>
-      <button id="btn-camera" class="QuickBtn" title="Koltuk / Kokpit Açısı (C)">
-        <span>🎥</span>
-        <span id="camera-label" class="btn-text">Standart</span>
-      </button>
-      <button id="btn-radio" class="QuickBtn" title="Hüzün Radyosu Aç/Kapat (K) • Sonraki Şarkı (N)">
-        <span id="radio-icon">📻</span>
-        <span id="radio-label" class="btn-text">Hüzün FM</span>
-      </button>
-      <button id="btn-sound" class="QuickBtn" title="Ses Aç/Kapat (M)">
-        <span id="sound-icon">🔊</span>
-      </button>
-      <button id="btn-pause" class="QuickBtn primary-icon-btn" title="Duraklat (ESC)" aria-label="Duraklat">
-        <svg class="pause-icon" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1" /><rect x="14" y="5" width="4" height="14" rx="1" /></svg>
-      </button>
-    </div>
+    <nav class="tools" aria-label="Sürüş araçları">
+      <button id="btn-camera" type="button" title="Kamera (C)" aria-label="Kamera"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13" r="3.2" /><path d="M4 8.5h3.5L9 6h6l1.5 2.5H20V19H4z" /></svg></button>
+      <button id="btn-radio" type="button" class="off" title="Hüzün Radyosu (K), sonraki şarkı (N)" aria-label="Radyo" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="8.5" width="17" height="11" rx="1.6" /><circle cx="8.6" cy="14" r="2.6" /><path d="M14 12.2h4M14 15.8h4M7 8.5 16.5 4" /></svg></button>
+      <button id="btn-sound" type="button" title="Ses (M)" aria-label="Ses" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z" /><path class="waves" d="M15.5 9a4.2 4.2 0 0 1 0 6M18 6.6a7.6 7.6 0 0 1 0 10.8" /><path class="mute" d="m16 9.5 5 5m0-5-5 5" /></svg></button>
+      <button id="btn-pause" type="button" title="Duraklat (Esc)" aria-label="Duraklat"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 5.5v13M15.5 5.5v13" stroke-width="3.4" /></svg></button>
+    </nav>
   </header>
 
-  <!-- Center Makas Feed / Notifications -->
-  <div id="makas-feed" class="makas-feed" aria-live="polite"></div>
-
-  <!-- Mini Speed & Gear Pill -->
-  <div id="hud-mini-cluster" class="hud-mini-cluster">
-    <div class="mini-gear" id="mini-gear">D1</div>
-    <div class="mini-speed-block">
-      <span id="mini-speed">0</span>
-      <small>KM/S</small>
-    </div>
-    <div class="mini-distance-block" title="Kat Edilen Gerçek Yol Mesafesi">
-      <span id="mini-distance">0.00</span>
-      <small>KM</small>
-    </div>
-    <div class="mini-indicators">
-      <span id="ind-highbeam" class="ind-badge highbeam" title="Uzun Far / Selektör">≡O</span>
-      <span id="ind-danger" class="ind-badge danger" title="Yakın Mesafe">⚠️</span>
-    </div>
-  </div>
-
-  <!-- Desktop Controls Hint Bar (Bottom Center) -->
-  <div id="desktop-hints" class="desktop-hints">
-    <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> / <kbd>↑</kbd><kbd>←</kbd><kbd>↓</kbd><kbd>→</kbd> veya <strong>Direksiyonu Sürükle</strong></span>
-    <span><kbd>F</kbd> / <kbd>BOŞLUK</kbd> Selektör</span>
+  <!-- Keyboard only, in the first few drives (tutorial.js: countDrive) -->
+  <div id="desktop-hints" class="key-hints">
+    <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Sür</span>
+    <span><kbd>Boşluk</kbd> Selektör</span>
     <span><kbd>H</kbd> Korna</span>
-    <span><kbd>V</kbd> Silecek</span>
-    <span><kbd>K</kbd> / <kbd>N</kbd> Radyo</span>
-    <span><kbd>L</kbd> Ambiyans</span>
-    <span><kbd>T</kbd> Hava</span>
-    <span><kbd>C</kbd> Açı</span>
+    <span><kbd>C</kbd> Kamera</span>
+    <span><kbd>K</kbd> Radyo</span>
+    <span><kbd>Esc</kbd> Duraklat</span>
   </div>
 
-  <!-- Mobile & Touch Controls Overlay -->
-  <div id="touch-controls" class="touch-controls">
-    <!-- Left Side: Selektör on upper-mid left (safe from steering swipes) + Button Steering Mode -->
-    <div class="touch-left">
-      <div class="touch-left-aux">
-        <button id="touch-selektor" class="aux-action-btn selektor-btn" type="button" aria-label="Selektör (Farları Yak / Flaş)">
-          <span class="aux-icon">≡O</span>
-          <span>SELEKTÖR</span>
-        </button>
-      </div>
-      <!-- Button Steering Mode (Hidden unless selected in settings; Wheel mode uses the real Audi steering wheel!) -->
-      <div id="button-steer-zone" class="button-steer-zone hidden">
-        <button id="touch-left-btn" class="steer-btn" type="button" aria-label="Sola Dön">◀</button>
-        <button id="touch-right-btn" class="steer-btn" type="button" aria-label="Sağa Dön">▶</button>
-      </div>
+  <div id="touch-controls" class="touch">
+    <button id="touch-selektor" class="round beam" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6.5c5 0 8 2.4 8 5.5s-3 5.5-8 5.5zM3 7.5h6M3 12h6M3 16.5h6" /></svg><span>Selektör</span></button>
+    <div id="button-steer-zone" class="steer-keys hidden">
+      <button id="touch-left-btn" class="round" type="button" aria-label="Sola dön"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="solid" d="M16 5v14L6 12z" /></svg></button>
+      <button id="touch-right-btn" class="round" type="button" aria-label="Sağa dön"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="solid" d="M8 5v14l10-7z" /></svg></button>
     </div>
-
-    <!-- Right Side: Horn next to the Brake & Gas Pedals -->
-    <div class="touch-right">
-      <div class="touch-aux-row">
-        <button id="touch-horn" class="aux-action-btn horn-btn" type="button" aria-label="Korna">
-          <span class="aux-icon">📯</span>
-          <span>KORNA</span>
-        </button>
-      </div>
-      <button id="touch-brake" class="pedal-btn brake-pedal hidden" type="button" aria-label="Fren">
-        <span class="pedal-label">FREN</span>
-        <div class="pedal-ribs"></div>
-      </button>
-      <button id="touch-gas" class="pedal-btn gas-pedal unified-drive-pedal" type="button" aria-label="Gaz (Yukarı) ve Fren (Aşağı)">
-        <div class="pedal-zone pedal-zone-gas">▲ GAZ</div>
-        <div class="pedal-center-indicator">
-          <span class="pedal-label">GAZ / FREN</span>
-        </div>
-        <div class="pedal-zone pedal-zone-brake">▼ FREN</div>
-      </button>
-    </div>
+    <button id="touch-horn" class="round horn" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10v4h3l9 4V6l-9 4zM19 9.5v5" /></svg><span>Korna</span></button>
+    <button id="touch-gas" class="pedal" type="button" aria-label="Yukarı it gaz, aşağı çek fren"><b>Gaz</b><i></i><b>Fren</b></button>
   </div>
 
   <!-- Menu in the player's garage: home (walking about), road (the signs a drive starts from), garage,
@@ -189,11 +99,11 @@
       <header class="garage-brand">
         <h1 class="garage-logo">OTOBAN <span>MAKAS</span> <em>3D</em></h1>
         <div class="garage-record" title="En iyi skorun">
-          <small>REKOR</small>
+          <small>Rekor</small>
           <strong id="menu-best">0</strong>
         </div>
         <div class="garage-record garage-wallet" id="garage-wallet" title="Paran (son sürüşte kazandığın yanında)" hidden>
-          <small>PARA</small>
+          <small>Para</small>
           <strong><span id="menu-coins">0</span> <em id="menu-run-coins" class="wallet-run" hidden>+0</em></strong>
         </div>
       </header>
@@ -202,7 +112,7 @@
       <div id="garage-stage" class="garage-stage">
         <div id="garage-loader" class="garage-loader">
           <span class="loader-ring" aria-hidden="true"></span>
-          <span>Araç garaja çekiliyor…</span>
+          <span>Araç garaja çekiliyor</span>
         </div>
         <!-- Garage screen: previous / next car -->
         <button id="btn-car-prev" type="button" class="car-nav-btn prev" aria-label="Önceki araç">‹</button>
@@ -223,7 +133,7 @@
 
         <!-- Home: the last highlight, ready to watch -->
         <button type="button" class="drone-chip js-drone-replay hidden">
-          <span aria-hidden="true">🚁</span> Son makasın drone tekrarı
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="6" width="12" height="12" rx="2" /><path d="m15.5 10.5 5-3v9l-5-3" /></svg> Son 10 saniyeyi izle
         </button>
       </section>
 
@@ -255,13 +165,13 @@
           <button type="button" data-to="ilan">Galeri</button>
         </nav>
         <div class="hud-go">
-          <!-- Back from the pause card's "Garaja Dön": the drive is still there to resume -->
+          <!-- Back from the pause sign's "Garaja Dön": the drive is still there to resume -->
           <button id="btn-resume-drive" type="button" class="resume-banner hidden">
             <span class="resume-play" aria-hidden="true">
               <svg viewBox="0 0 24 24" width="16" height="16"><path d="M8 5.5v13l10.5-6.5z" /></svg>
             </span>
             <span class="resume-copy">
-              <strong>SÜRÜŞE DEVAM ET</strong>
+              <strong>Sürüşe devam et</strong>
               <small id="resume-sub">Otoban</small>
             </span>
           </button>
@@ -412,7 +322,7 @@
 
         <footer class="panel-actions" id="garage-footer">
           <button id="btn-garage-drive" type="button" class="cta-btn start-btn">
-            <span class="start-text"><span id="garage-drive-label">BU ARAÇLA SÜR</span></span>
+            <span class="start-text"><span id="garage-drive-label">Bu araçla sür</span></span>
           </button>
         </footer>
       </aside>
@@ -421,438 +331,248 @@
       <aside class="garage-panel menu-modal" data-screen-panel="online" aria-label="Online" hidden>
         <header class="panel-head">
           <button type="button" class="back-btn" data-menu-back aria-label="Ana ekrana dön">‹</button>
-          <h2>Online · 4 Kişi</h2>
+          <h2>Online</h2>
         </header>
         <div class="panel-body">
           <div class="mp-lobby-box">
             <div class="mp-lobby-header">
               <div>
-                <h3>Kafa Kafaya Yarış</h3>
-                <p id="mp-status-text" class="mp-status-text">Oda kurup 4 haneli kodu arkadaşlarına gönder, 4 kişiye kadar aynı trafikte beraber makas atın!</p>
+                <h3>Arkadaşlarınla yarış</h3>
+                <p id="mp-status-text" class="mp-status-text">Oda kur, 4 haneli kodu arkadaşlarına gönder. Dört kişiye kadar aynı trafikte sürersiniz.</p>
               </div>
               <div id="mp-active-code-badge" class="mp-active-code-badge hidden">
-                <span>ODA KODU</span>
+                <span>Oda kodu</span>
                 <strong id="mp-room-code-val">----</strong>
               </div>
             </div>
 
-            <p class="mp-rules">🔥 Araba 3 darbede yanar (kafa kafaya 2 sayılır); yanan turu kaybeder, rakip <b>+1 puan</b> alır. 🚀 Rakibine <b>200 m</b> fark atan da turu kazanır. <b>İlk 5 puanı</b> alan maçı kazanır!</p>
+            <p class="mp-rules">Araba üç darbede yanar, kafa kafaya çarpışma iki sayılır. Yanan turu kaybeder, rakibi <b>1 puan</b> alır. Rakibine <b>200 m</b> fark atan da turu kazanır. <b>5 puana</b> ilk ulaşan maçı alır.</p>
 
             <div class="mp-input-group">
-              <label for="mp-player-name">Oyuncu Adın</label>
-              <input id="mp-player-name" type="text" maxlength="14" placeholder="Örn: KADİR" value="OYUNCU 1" />
+              <label for="mp-player-name">Oyuncu adın</label>
+              <input id="mp-player-name" type="text" maxlength="14" placeholder="Adın" value="OYUNCU 1" />
             </div>
 
             <button id="btn-mp-host" type="button" class="mp-btn host-btn">
-              🏁 ODA KUR (KOD AL)
+              Oda kur, kod al
             </button>
 
             <div class="mp-divider"><span>veya koda katıl</span></div>
 
             <div class="mp-join-group">
-              <input id="mp-join-code" type="text" inputmode="numeric" maxlength="4" placeholder="4 Haneli Kod" aria-label="4 haneli oda kodu" />
+              <input id="mp-join-code" type="text" inputmode="numeric" maxlength="4" placeholder="4 haneli kod" aria-label="4 haneli oda kodu" />
               <button id="btn-mp-join" type="button" class="mp-btn join-btn">
-                🔗 ODAYA KATIL
+                Odaya katıl
               </button>
             </div>
 
             <button id="btn-mp-leave" type="button" class="mp-btn leave-btn hidden">
-              ✖ Odadan Ayrıl
+              Odadan ayrıl
             </button>
           </div>
-          <p class="panel-note">Ücretsiz P2P bağlantı: sunucu yok, kodu paylaşman yeterli. Arkadaşlarının araçlarını dikiz aynasında da görürsün.</p>
+          <p class="panel-note">Kodu paylaşman yeterli. Arkadaşlarının araçlarını dikiz aynasında da görürsün.</p>
         </div>
       </aside>
     </div>
   </div>
 
-  <!-- Drone Replay HUD Overlay (Shown only when watching the 10s aerial highlight while paused) -->
-  <div id="drone-replay-overlay" class="drone-replay-overlay hidden" role="dialog" aria-label="Drone Kamerası Tekrar İzleme">
-    <div class="drone-hud-corners" aria-hidden="true">
-      <span class="corner tl"></span>
-      <span class="corner tr"></span>
-      <span class="corner bl"></span>
-      <span class="corner br"></span>
-    </div>
-
-    <header class="drone-top-bar">
-      <div class="drone-rec-badge">
-        <span class="rec-dot" id="drone-rec-dot"></span>
-        <span id="drone-rec-label">DRONE REPLAY • 1080P 60FPS</span>
+  <!-- The last ten seconds from the drone (src/replay.js), from the pause, the result or home -->
+  <div id="drone-replay-overlay" class="replay hidden" role="dialog" aria-label="Drone tekrarı">
+    <dl class="plate">
+      <div><dt id="drone-rec-label">Tekrar</dt><dd id="drone-clip-title">Son 10 saniye</dd></div>
+      <div><dt>Hız</dt><dd id="drone-stat-speed">0 km/sa</dd></div>
+      <div><dt>Kombo</dt><dd id="drone-stat-combo">1,0</dd></div>
+    </dl>
+    <div id="drone-event-banner" class="replay-event hidden"></div>
+    <div class="replay-foot">
+      <div class="replay-line">
+        <span id="drone-time-cur">0,0</span>
+        <input id="drone-scrubber" class="slider" type="range" min="0" max="1000" value="0" aria-label="Tekrarın neresi" />
+        <span id="drone-time-dur">10,0</span>
       </div>
-
-      <div class="drone-clip-info">
-        <strong id="drone-clip-title">🔥 KUSURSUZ MAKAS KESİTİ</strong>
-        <small id="drone-clip-subtitle">OTOBAN HAVA KAMERASI</small>
+      <div class="replay-bars">
+        <nav class="bar">
+          <button id="btn-drone-playpause" type="button" title="Boşluk"><svg class="when-playing" viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 5.5v13M15.5 5.5v13" stroke-width="3.4" /></svg><svg class="when-paused" viewBox="0 0 24 24" aria-hidden="true"><path class="solid" d="M8 5v14l11-7z" /></svg><span id="drone-play-label">Durdur</span></button>
+          <button id="btn-drone-angle" type="button" title="C"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13" r="3.2" /><path d="M4 8.5h3.5L9 6h6l1.5 2.5H20V19H4z" /></svg><span>Açı: <span id="drone-angle-label">Takip</span></span></button>
+          <button id="btn-drone-download" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="6" width="12" height="12" rx="2" /><path d="m15.5 10.5 5-3v9l-5-3" /></svg><span id="drone-download-label">Videoyu indir</span></button>
+        </nav>
+        <nav class="bar"><button id="btn-drone-close" type="button" title="Esc"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg><span>Kapat</span></button></nav>
       </div>
-
-      <div class="drone-telemetry">
-        <div class="drone-stat">
-          <small>HIZ</small>
-          <strong id="drone-stat-speed">180 KM/S</strong>
-        </div>
-        <div class="drone-stat">
-          <small>KOMBO</small>
-          <strong id="drone-stat-combo">4.5x</strong>
-        </div>
-      </div>
-    </header>
-
-    <div id="drone-event-banner" class="drone-event-banner hidden"></div>
-
-    <footer class="drone-bottom-bar">
-      <div class="drone-timeline-row">
-        <span id="drone-time-cur" class="drone-time">00.0s</span>
-        <input id="drone-scrubber" type="range" min="0" max="1000" value="0" class="drone-scrubber" aria-label="Tekrar Zaman Çubuğu" />
-        <span id="drone-time-dur" class="drone-time">10.0s</span>
-      </div>
-
-      <div class="drone-controls-row">
-        <div class="drone-left-btns">
-          <button id="btn-drone-playpause" type="button" class="drone-ctrl-btn" title="Oynat / Duraklat (Boşluk)">
-            <span id="drone-play-icon">⏸</span>
-            <span id="drone-play-label">Duraklat</span>
-          </button>
-          <button id="btn-drone-angle" type="button" class="drone-ctrl-btn" title="Drone Kamera Açısını Değiştir (C)">
-            <span id="drone-angle-label">🚁 FPV Takip Drone</span>
-          </button>
-        </div>
-
-        <div class="drone-right-btns">
-          <button id="btn-drone-download" type="button" class="drone-ctrl-btn download-btn" title="Bu 10 Saniyelik Drone Videosunu Cihaza İndir">
-            <span id="drone-download-icon">⬇️</span>
-            <span id="drone-download-label">Videoyu İndir (10 sn)</span>
-          </button>
-          <button id="btn-drone-close" type="button" class="drone-ctrl-btn close-btn" title="Kapat (ESC)">
-            <span>✖ Kapat</span>
-          </button>
-        </div>
-      </div>
-    </footer>
-  </div>
-
-  <!-- Pause card over the frozen road (main.js → openPause) -->
-  <div id="pause-overlay" class="pause-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="pause-title">
-    <div class="pause-card">
-      <header class="pause-head">
-        <h2 id="pause-title">DURAKLATILDI</h2>
-        <p class="pause-stats">
-          <span>Skor <b id="pause-score">0</b></span>
-          <span>Süre <b id="pause-time">00:00</b></span>
-          <span><b id="pause-km">0.00</b> km</span>
-        </p>
-      </header>
-      <button id="btn-pause-resume" type="button" class="cta-btn start-btn pause-resume">
-        <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z" /></svg>
-        <span class="start-text"><span>DEVAM ET</span></span>
-      </button>
-      <div class="pause-grid">
-        <button id="btn-pause-restart" type="button" class="pause-btn">
-          <span aria-hidden="true">↻</span> Yeniden Başla
-        </button>
-        <button id="btn-pause-settings" type="button" class="pause-btn">
-          <span aria-hidden="true">⚙</span> Ayarlar
-        </button>
-        <button id="btn-pause-garage" type="button" class="pause-btn">
-          <span aria-hidden="true">⌂</span> Garaja Dön
-        </button>
-        <button id="btn-pause-end" type="button" class="pause-btn danger">
-          <span aria-hidden="true">■</span> Sürüşü Bitir
-        </button>
-      </div>
-      <button type="button" class="secondary-btn drone-replay-btn js-drone-replay hidden">
-        <span class="drone-btn-icon">🚁</span>
-        <span class="drone-btn-copy">
-          <strong>DRONE TEKRARINI İZLE (10 SN)</strong>
-          <small class="js-drone-sub">SON MAKAS KESİTİ HAZIR</small>
-        </span>
-      </button>
     </div>
   </div>
 
-  <!-- Result card after a crash: the car burned, the drive is over (main.js → openGameOver) -->
+  <!-- Pause: an overhead sign across the frozen road (menuUI.js → openPause) -->
+  <div id="pause-overlay" class="veil gantry hidden" role="dialog" aria-modal="true" aria-labelledby="pause-title">
+    <i class="gantry-rail" aria-hidden="true"></i>
+    <button id="btn-pause-resume" type="button" class="board">
+      <em id="pause-title">Durakladın</em>
+      <b>Devam et</b>
+      <small><span id="pause-score">0</span> puan, <span id="pause-time">00:00</span>, <span id="pause-km">0,0</span> km</small>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path class="solid" d="M12 3 4.6 11h4.6v10h5.6V11h4.6z" /></svg>
+    </button>
+    <div class="hung">
+      <button id="btn-pause-restart" type="button">Baştan başla</button>
+      <button id="btn-pause-settings" type="button">Ayarlar</button>
+      <button type="button" class="js-drone-replay hidden">Son 10 saniye</button>
+      <button id="btn-pause-garage" type="button" class="brown">Garaja dön</button>
+      <button id="btn-pause-end" type="button" class="white">Bitir</button>
+    </div>
+  </div>
+
   <!-- Daily login reward, once a day when the menu opens (src/progression/dailyUI.js) -->
-  <div id="daily-reward-overlay" class="pause-overlay daily-reward-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="daily-reward-title">
-    <div class="pause-card daily-reward-card">
-      <div class="pause-head">
-        <span class="daily-reward-gift" aria-hidden="true">🎁</span>
-        <h2 id="daily-reward-title">GÜNLÜK ÖDÜL</h2>
-        <p class="daily-reward-sub" id="daily-reward-sub"></p>
-      </div>
-      <ol class="streak-days" id="streak-days"></ol>
-      <button id="btn-daily-claim" type="button" class="cta-btn start-btn pause-resume daily-claim-btn">
-        <span class="start-text"><span id="daily-claim-label">TOPLA</span></span>
+  <div id="daily-reward-overlay" class="veil hidden" role="dialog" aria-modal="true" aria-labelledby="daily-reward-title">
+    <div class="stamp-card">
+      <h2 id="daily-reward-title">Sadakat kartı</h2>
+      <p id="daily-reward-sub"></p>
+      <ol id="streak-days"></ol>
+      <button id="btn-daily-claim" type="button" class="signpost">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path class="solid" d="M12 3 4.6 11h4.6v10h5.6V11h4.6z" /></svg><span><b>Bugünü damgala</b><small id="daily-claim-label"></small></span>
       </button>
-      <p class="daily-reward-note">Her gün gel, ödül büyüsün. Bir gün kaçırırsan seri baştan başlar.</p>
     </div>
   </div>
 
-  <div id="gameover-overlay" class="pause-overlay gameover-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="gameover-title">
-    <div class="pause-card gameover-card">
-      <header class="pause-head">
-        <span class="gameover-flame" aria-hidden="true">🔥</span>
-        <h2 id="gameover-title">YANDIN!</h2>
-        <p class="pause-stats">
-          <span>Skor <b id="gameover-score">0</b></span>
-          <span>Süre <b id="gameover-time">00:00</b></span>
-          <span><b id="gameover-km">0.00</b> km</span>
-        </p>
-        <p id="gameover-best" class="gameover-best"></p>
-        <p id="gameover-coins" class="gameover-coins"></p>
-      </header>
-      <button id="btn-gameover-retry" type="button" class="cta-btn start-btn pause-resume">
-        <span aria-hidden="true">↻</span>
-        <span class="start-text"><span>TEKRAR OYNA</span></span>
-      </button>
-      <div class="pause-grid">
-        <button id="btn-gameover-garage" type="button" class="pause-btn">
-          <span aria-hidden="true">⌂</span> Garaja Dön
-        </button>
-        <button id="btn-gameover-home" type="button" class="pause-btn">
-          <span aria-hidden="true">■</span> Ana Menü
-        </button>
-      </div>
+  <!-- End of a drive, burned or called off: a toll receipt (menuUI.js → openGameOver) -->
+  <div id="gameover-overlay" class="veil result hidden" role="dialog" aria-modal="true" aria-labelledby="gameover-title">
+    <div class="receipt">
+      <h3>OTOBAN MAKAS</h3>
+      <p id="gameover-road"></p>
+      <dl>
+        <div><dt>Yol</dt><dd><span id="gameover-km">0,0</span> km</dd></div>
+        <div><dt>Süre</dt><dd id="gameover-time">00:00</dd></div>
+        <div><dt>Skor</dt><dd id="gameover-score">0</dd></div>
+        <div><dt>Rekorun</dt><dd id="gameover-best">0</dd></div>
+        <div><dt>Görevler</dt><dd id="gameover-missions">0/3</dd></div>
+      </dl>
+      <div class="receipt-sum"><span>Kazandın</span><b id="gameover-coins">0 para</b></div>
+      <i class="barcode" aria-hidden="true"></i>
+      <p>İyi yolculuklar</p>
+    </div>
+    <div class="result-side">
+      <h2 id="gameover-title">Yandın</h2>
+      <p id="gameover-note"></p>
+      <button id="btn-gameover-retry" type="button" class="signpost"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12a7 7 0 1 1-2.2-5.1M19 3.5V8h-4.5" /></svg><span><b>Tekrar sür</b><small>Aynı yol, aynı araç</small></span></button>
+      <nav class="bar">
+        <button type="button" class="js-drone-replay hidden"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="6" width="12" height="12" rx="2" /><path d="m15.5 10.5 5-3v9l-5-3" /></svg><span>Son 10 saniye</span></button>
+        <button id="btn-gameover-home" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11.5 12 5l8 6.5M6.5 10v9h11v-9M9.5 19v-5h5v5" /></svg><span>Garaja dön</span></button>
+      </nav>
     </div>
   </div>
 
-  <!-- Online: who took the round (or the match) and the points so far (main.js → showRoundResult) -->
-  <div id="round-banner" class="round-banner hidden" aria-live="assertive">
-    <small id="round-banner-kicker" class="round-banner-kicker">TUR 1 BİTTİ</small>
-    <strong id="round-banner-title" class="round-banner-title"></strong>
-    <span id="round-banner-sub" class="round-banner-sub"></span>
-    <div id="round-banner-scores" class="round-banner-scores"></div>
+  <!-- Online: who took the round (or the match) and the points so far (hud.js → showRoundResult) -->
+  <div id="round-banner" class="round-sign hidden" aria-live="assertive">
+    <small id="round-banner-kicker"></small>
+    <strong id="round-banner-title"></strong>
+    <span id="round-banner-sub"></span>
+    <div id="round-banner-scores"></div>
   </div>
 
   <!-- 3-2-1 before the drive goes on after a pause -->
-  <div id="countdown" class="countdown hidden" aria-live="assertive">
-    <span id="countdown-num">3</span>
-  </div>
+  <div id="countdown" class="countdown hidden" aria-live="assertive"><b id="countdown-num">3</b></div>
 
   <!-- First-drive hints (src/tutorial.js) -->
-  <div id="coach" class="coach hidden" role="status" aria-live="polite">
-    <span id="coach-step" class="coach-step">1/3</span>
-    <span id="coach-text" class="coach-text"></span>
-    <button id="coach-skip" type="button" class="coach-skip">Geç</button>
+  <div id="coach" class="hint hidden" role="status" aria-live="polite">
+    <span id="coach-step">1/3</span>
+    <b id="coach-text"></b>
+    <button id="coach-skip" type="button">Geç</button>
   </div>
   <div id="coach-swipe" class="coach-swipe hidden" aria-hidden="true"><i></i></div>
 
-  <!-- Settings: from the home screen and from the pause card -->
-  <div id="settings-sheet" class="sheet-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="settings-title">
-    <div class="garage-panel sheet-panel menu-modal">
-      <header class="panel-head">
-        <button id="btn-settings-close" type="button" class="back-btn" aria-label="Ayarları kapat">‹</button>
-        <h2 id="settings-title">Ayarlar</h2>
-      </header>
-      <nav class="panel-tabs" role="tablist" aria-label="Ayarlar bölümleri">
-        <button type="button" role="tab" class="panel-tab active" data-settings-tab="prefs" aria-selected="true">Ayarlar</button>
-        <button type="button" role="tab" class="panel-tab" data-settings-tab="guide" aria-selected="false">Nasıl Oynanır</button>
+  <!-- Settings: from the garage and from the pause -->
+  <div id="settings-sheet" class="veil sheet-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+    <div class="settings menu-modal">
+      <header><h2 id="settings-title">Ayarlar</h2><button id="btn-settings-close" type="button" aria-label="Ayarları kapat"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg></button></header>
+      <nav class="settings-tabs" role="tablist" aria-label="Ayarlar bölümleri">
+        <button type="button" role="tab" data-settings-tab="drive" aria-selected="true"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5" /><circle cx="12" cy="12" r="2.2" /><path d="M3.8 10.6 9.9 11M20.2 10.6 14.1 11M12 14.2v6.2" /></svg><span>Sürüş</span></button>
+        <button type="button" role="tab" data-settings-tab="view" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.8 12S6.2 6 12 6s9.2 6 9.2 6-3.4 6-9.2 6-9.2-6-9.2-6z" /><circle cx="12" cy="12" r="2.6" /></svg><span>Görüntü</span></button>
+        <button type="button" role="tab" data-settings-tab="sound" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z" /><path class="waves" d="M15.5 9a4.2 4.2 0 0 1 0 6M18 6.6a7.6 7.6 0 0 1 0 10.8" /><path class="mute" d="m16 9.5 5 5m0-5-5 5" /></svg><span>Ses</span></button>
+        <button type="button" role="tab" data-settings-tab="help" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5" /><path d="M9.6 9.6a2.5 2.5 0 1 1 3.6 2.3c-.8.4-1.2.9-1.2 1.9M12 16.6v.2" /></svg><span>Yardım</span></button>
       </nav>
-      <div class="panel-body">
-        <section class="tab-page" data-settings-page="prefs">
-          <div class="panel-section touch-only">
+      <div class="settings-page">
+        <section data-settings-page="drive">
+          <div class="field touch-only">
             <h3>Direksiyon</h3>
-            <!-- Filled in by main.js → buildSteerOptions -->
-            <div class="steer-options" id="steer-mode-group" role="group" aria-label="Direksiyon kontrolü"></div>
+            <!-- Filled in by input.js → buildSteerOptions -->
+            <div class="seg steer-options" id="steer-mode-group" role="group" aria-label="Direksiyon"></div>
           </div>
-
-          <div class="panel-section">
+          <div class="field">
             <h3>Kamera</h3>
-            <div class="segmented-control" id="camera-select-group">
-              <button type="button" class="seg-btn active" data-camera="0">Standart</button>
-              <button type="button" class="seg-btn" data-camera="1">Tam Kabin</button>
-              <button type="button" class="seg-btn" data-camera="3">Dış Kamera</button>
-              <button type="button" class="seg-btn" data-camera="2">Yakın Sürüş</button>
+            <div class="seg" id="camera-select-group" role="group" aria-label="Kamera">
+              <button type="button" class="active" data-camera="0">Standart</button>
+              <button type="button" data-camera="1">Tam kabin</button>
+              <button type="button" data-camera="3">Dış</button>
+              <button type="button" data-camera="2">Yakın</button>
             </div>
           </div>
-
-          <div class="panel-section">
-            <h3>Performans</h3>
-            <div class="segmented-control" id="power-mode-group" role="group" aria-label="Performans">
-              <button type="button" class="seg-btn active" data-power="normal">Akıcı · 60 FPS</button>
-              <button type="button" class="seg-btn" data-power="saver">Pil Tasarrufu · 30 FPS</button>
-            </div>
-            <p class="panel-note">Pil tasarrufu kare hızını ve çözünürlüğü düşürür: telefon daha az ısınır, pil daha uzun gider.</p>
-          </div>
-
-          <div class="panel-section">
-            <h3>Trafik araçları</h3>
-            <div class="segmented-control" role="group" aria-label="Trafik araçlarının grafik kalitesi">
-              <button type="button" class="seg-btn" data-traffic-quality="performance">Performans</button>
-              <button type="button" class="seg-btn active" data-traffic-quality="balanced">Dengeli</button>
-              <button type="button" class="seg-btn" data-traffic-quality="high">Yüksek</button>
-            </div>
-            <p class="panel-note">Performans standart araçları kullanır. Dengeli ve Yüksek, yakındaki araçları daha ayrıntılı gösterir.</p>
-          </div>
-
-          <div class="panel-section">
-            <h3>Ambiyans Aydınlatması</h3>
-            <div class="color-swatches" id="ambient-select-group">
-              <button type="button" class="swatch" data-color="cyan" style="--sw-color: #00f0ff" title="Buz Mavisi" aria-label="Buz Mavisi"></button>
-              <button type="button" class="swatch" data-color="purple" style="--sw-color: #b829ff" title="Neon Mor" aria-label="Neon Mor"></button>
-              <button type="button" class="swatch active" data-color="red" style="--sw-color: #ff1e42" title="Sport Kırmızı" aria-label="Sport Kırmızı"></button>
-              <button type="button" class="swatch" data-color="emerald" style="--sw-color: #00ff88" title="Zümrüt Yeşili" aria-label="Zümrüt Yeşili"></button>
-              <button type="button" class="swatch" data-color="amber" style="--sw-color: #ffaa00" title="Altın Kehribar" aria-label="Altın Kehribar"></button>
+          <div class="field">
+            <h3>Kabin ışığı</h3>
+            <div class="lamps" id="ambient-select-group" role="group" aria-label="Kabin ışığı">
+              <button type="button" class="swatch" data-color="cyan" style="--sw-color: #00f0ff" title="Buz mavisi" aria-label="Buz mavisi"></button>
+              <button type="button" class="swatch" data-color="purple" style="--sw-color: #b829ff" title="Mor" aria-label="Mor"></button>
+              <button type="button" class="swatch active" data-color="red" style="--sw-color: #ff1e42" title="Kırmızı" aria-label="Kırmızı"></button>
+              <button type="button" class="swatch" data-color="emerald" style="--sw-color: #00ff88" title="Zümrüt yeşili" aria-label="Zümrüt yeşili"></button>
+              <button type="button" class="swatch" data-color="amber" style="--sw-color: #ffaa00" title="Kehribar" aria-label="Kehribar"></button>
             </div>
           </div>
-
-          <div class="panel-section sound-panel-section">
-            <div class="sound-section-header">
-              <h3>Ses Seviyeleri</h3>
-              <label class="sound-master-switch-wrap" for="sound-switch" title="Tüm sesleri aç / kapat">
-                <span class="sound-switch-label">Ana Ses</span>
-                <input type="checkbox" id="sound-switch" class="switch-input" role="switch" checked />
-                <span class="switch-track" aria-hidden="true"></span>
-              </label>
-            </div>
-
-            <div class="sound-sliders-list" id="sound-sliders-group">
-              <!-- Genel Ses (Master) -->
-              <div class="sound-slider-card">
-                <div class="sound-slider-info">
-                  <span class="sound-title">
-                    <span class="sound-glyph">🔊</span> Genel Ses Düzeyi
-                  </span>
-                  <span class="sound-pct" id="val-master-volume">100%</span>
-                </div>
-                <div class="sound-track-wrap">
-                  <input type="range" class="sound-range" id="slider-master-volume" data-volume="master" min="0" max="100" step="5" value="100" aria-label="Genel ses düzeyi" />
-                </div>
-              </div>
-
-              <!-- Motor / Egzoz -->
-              <div class="sound-slider-card">
-                <div class="sound-slider-info">
-                  <span class="sound-title">
-                    <span class="sound-glyph">🏎️</span> Motor &amp; Egzoz Sesi
-                  </span>
-                  <span class="sound-pct" id="val-engine-volume">100%</span>
-                </div>
-                <div class="sound-track-wrap">
-                  <input type="range" class="sound-range" id="slider-engine-volume" data-volume="engine" min="0" max="150" step="5" value="100" aria-label="Motor ve egzoz sesi seviyesi" />
-                </div>
-              </div>
-
-              <!-- Lastik / Kayma -->
-              <div class="sound-slider-card">
-                <div class="sound-slider-info">
-                  <span class="sound-title">
-                    <span class="sound-glyph">🛞</span> Lastik &amp; Kayma Sesi
-                  </span>
-                  <span class="sound-pct" id="val-tire-volume">100%</span>
-                </div>
-                <div class="sound-track-wrap">
-                  <input type="range" class="sound-range" id="slider-tire-volume" data-volume="tire" min="0" max="150" step="5" value="100" aria-label="Lastik ve kayma sesi seviyesi" />
-                </div>
-              </div>
-
-              <!-- Rüzgar / Yol / Yağmur / Yakın Geçiş -->
-              <div class="sound-slider-card">
-                <div class="sound-slider-info">
-                  <span class="sound-title">
-                    <span class="sound-glyph">💨</span> Rüzgar, Yol &amp; Yağmur
-                  </span>
-                  <span class="sound-pct" id="val-wind-volume">100%</span>
-                </div>
-                <div class="sound-track-wrap">
-                  <input type="range" class="sound-range" id="slider-wind-volume" data-volume="wind" min="0" max="150" step="5" value="100" aria-label="Rüzgar, yol, yağmur ve yakın geçiş sesi seviyesi" />
-                </div>
-              </div>
-
-              <!-- Korna -->
-              <div class="sound-slider-card">
-                <div class="sound-slider-info">
-                  <span class="sound-title">
-                    <span class="sound-glyph">📯</span> Korna
-                  </span>
-                  <span class="sound-pct" id="val-horn-volume">100%</span>
-                </div>
-                <div class="sound-track-wrap">
-                  <input type="range" class="sound-range" id="slider-horn-volume" data-volume="horn" min="0" max="150" step="5" value="100" aria-label="Korna sesi seviyesi" />
-                </div>
-              </div>
-
-              <!-- Çarpışma / Yangın -->
-              <div class="sound-slider-card">
-                <div class="sound-slider-info">
-                  <span class="sound-title">
-                    <span class="sound-glyph">💥</span> Çarpışma &amp; Yangın
-                  </span>
-                  <span class="sound-pct" id="val-crash-volume">100%</span>
-                </div>
-                <div class="sound-track-wrap">
-                  <input type="range" class="sound-range" id="slider-crash-volume" data-volume="crash" min="0" max="150" step="5" value="100" aria-label="Çarpışma ve yangın sesi seviyesi" />
-                </div>
-              </div>
-
-              <!-- Arayüz / Selektör -->
-              <div class="sound-slider-card">
-                <div class="sound-slider-info">
-                  <span class="sound-title">
-                    <span class="sound-glyph">🖱️</span> Arayüz &amp; Selektör Tıkları
-                  </span>
-                  <span class="sound-pct" id="val-ui-volume">100%</span>
-                </div>
-                <div class="sound-track-wrap">
-                  <input type="range" class="sound-range" id="slider-ui-volume" data-volume="ui" min="0" max="150" step="5" value="100" aria-label="Arayüz ve selektör tık sesi seviyesi" />
-                </div>
-              </div>
-
-              <!-- Menü Müziği -->
-              <div class="sound-slider-card">
-                <div class="sound-slider-info">
-                  <span class="sound-title">
-                    <span class="sound-glyph">🎵</span> Menü Müziği (Synthwave)
-                  </span>
-                  <span class="sound-pct" id="val-music-volume">70%</span>
-                </div>
-                <div class="sound-track-wrap">
-                  <input type="range" class="sound-range" id="slider-music-volume" data-volume="music" min="0" max="150" step="5" value="70" aria-label="Menü müziği ses seviyesi" />
-                </div>
-              </div>
-
-              <!-- Radyo -->
-              <div class="sound-slider-card">
-                <div class="sound-slider-info">
-                  <span class="sound-title">
-                    <span class="sound-glyph">📻</span> Hüzün Radyosu
-                  </span>
-                  <span class="sound-pct" id="val-radio-volume">100%</span>
-                </div>
-                <div class="sound-track-wrap">
-                  <input type="range" class="sound-range" id="slider-radio-volume" data-volume="radio" min="0" max="150" step="5" value="100" aria-label="Radyo ses seviyesi" />
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <button id="btn-replay-coach" type="button" class="secondary-btn">İlk sürüş ipuçlarını tekrar göster</button>
         </section>
-
+        <section data-settings-page="view" hidden>
+          <div class="field">
+            <h3>Kare hızı</h3>
+            <div class="seg" id="power-mode-group" role="group" aria-label="Kare hızı">
+              <button type="button" class="active" data-power="normal">Akıcı, 60</button>
+              <button type="button" data-power="saver">Pil dostu, 30</button>
+            </div>
+            <p>Pil dostu seçilince çözünürlük de düşer; telefon daha az ısınır.</p>
+          </div>
+          <div class="field">
+            <h3>Trafik araçları</h3>
+            <div class="seg" role="group" aria-label="Trafik araçlarının ayrıntısı">
+              <button type="button" data-traffic-quality="performance">Hızlı</button>
+              <button type="button" class="active" data-traffic-quality="balanced">Dengeli</button>
+              <button type="button" data-traffic-quality="high">Ayrıntılı</button>
+            </div>
+            <p>Dengeli ve Ayrıntılı, yakındaki araçları daha gerçekçi gösterir.</p>
+          </div>
+        </section>
+        <section data-settings-page="sound" hidden>
+          <label class="onoff" for="sound-switch">Bütün sesler<input type="checkbox" id="sound-switch" role="switch" checked /><i aria-hidden="true"></i></label>
+          <div class="volumes" id="sound-sliders-group">
+            <label><span>Genel</span><input type="range" class="slider" data-volume="master" min="0" max="100" step="5" value="100" aria-label="Genel ses" /><b id="val-master-volume">100</b></label>
+            <label><span>Motor</span><input type="range" class="slider" data-volume="engine" min="0" max="150" step="5" value="100" aria-label="Motor ve egzoz" /><b id="val-engine-volume">100</b></label>
+            <label><span>Lastik</span><input type="range" class="slider" data-volume="tire" min="0" max="150" step="5" value="100" aria-label="Lastik ve kayma" /><b id="val-tire-volume">100</b></label>
+            <label><span>Yol, rüzgâr</span><input type="range" class="slider" data-volume="wind" min="0" max="150" step="5" value="100" aria-label="Rüzgâr, yol ve yağmur" /><b id="val-wind-volume">100</b></label>
+            <label><span>Korna</span><input type="range" class="slider" data-volume="horn" min="0" max="150" step="5" value="100" aria-label="Korna" /><b id="val-horn-volume">100</b></label>
+            <label><span>Çarpışma</span><input type="range" class="slider" data-volume="crash" min="0" max="150" step="5" value="100" aria-label="Çarpışma ve yangın" /><b id="val-crash-volume">100</b></label>
+            <label><span>Düğmeler</span><input type="range" class="slider" data-volume="ui" min="0" max="150" step="5" value="100" aria-label="Düğme ve selektör tıkları" /><b id="val-ui-volume">100</b></label>
+            <label><span>Menü müziği</span><input type="range" class="slider" data-volume="music" min="0" max="150" step="5" value="70" aria-label="Menü müziği" /><b id="val-music-volume">70</b></label>
+            <label><span>Radyo</span><input type="range" class="slider" data-volume="radio" min="0" max="150" step="5" value="100" aria-label="Hüzün Radyosu" /><b id="val-radio-volume">100</b></label>
+          </div>
+        </section>
         <!-- How to play: touch screens see the touch controls, keyboards the keys -->
-        <section class="tab-page" data-settings-page="guide" hidden>
-          <ul class="guide-list">
-            <li><span class="guide-icon">⚡</span><div><strong>Yakın Makas</strong>100+ km/sa hızla araçların yanından sıyırarak geç, komboyu 10x'e katla! Bir sonraki makas için ~4 saniyen var.</div></li>
-            <li class="touch-only"><span class="guide-icon">🕹️</span><div><strong>Sürüş</strong>Sağdaki pedalı yukarı ittikçe gaz, aşağı çektikçe fren. Direksiyon için sol başparmağını ekranda sağa sola kaydır (Ayarlar'dan ok tuşları veya eğim seçebilirsin).</div></li>
-            <li><span class="guide-icon">🔦</span><div><strong>Selektör</strong><span class="touch-only">Sol üstteki SELEKTÖR düğmesiyle </span><span class="keys-only">F tuşuyla </span>sol şeritteki araçlara selektör yap, sinyal verip sağa çekilsinler!</div></li>
-            <li><span class="guide-icon">↔️</span><div><strong>Gidiş-Geliş Yolu</strong>Karşı şeride çıkıp sollama yap; karşıdan gelen yaklaştıkça puan artar, son anda dönersen bonus! Kafa kafaya çarpışma ağır hasar verir.</div></li>
-            <li><span class="guide-icon">🏁</span><div><strong>İstanbul Park</strong>Virajlarda apex'i yüksek hızda yakala, en iyi tur süreni yap.</div></li>
-            <li><span class="guide-icon">🌉</span><div><strong>Köprü &amp; Tünel</strong>Avrasya Tüneli'nde yankılanan egzozla, 15 Temmuz Şehitler Köprüsü'nde Boğaz üzerinde makas at!</div></li>
-            <li><span class="guide-icon">👥</span><div><strong>Online</strong>4 kişiye kadar aynı trafikte makas atın, dikiz aynasından birbirinizin selektörünü görün.</div></li>
-          </ul>
+        <section data-settings-page="help" hidden>
+          <dl class="guide">
+            <div class="touch-only"><dt>Sürüş</dt><dd>Sağdaki pedalı yukarı it gaz ver, aşağı çek fren yap. Direksiyon için sol başparmağını kaydır.</dd></div>
+            <div><dt>Makas</dt><dd>100 km/sa üstünde araçların yanından sıyırarak geç. Dört saniye içinde bir makas daha yaparsan puanın katlanır, en çok 10 kat.</dd></div>
+            <div><dt>Selektör</dt><dd>Sol şeritteki araca selektör yap, sağa çekilsin.</dd></div>
+            <div><dt>Gidiş-geliş</dt><dd>Karşı şeritten solla. Karşıdan gelen ne kadar yakınsa puan o kadar artar; kafa kafaya çarpışma iki darbe sayılır.</dd></div>
+            <div><dt>İstanbul Park</dt><dd>Virajların iç noktasını yüksek hızda yakala, en iyi turunu yap.</dd></div>
+            <div><dt>Online</dt><dd>Dört kişiye kadar aynı trafikte sürün.</dd></div>
+          </dl>
           <div class="key-grid keys-only">
-            <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span><span>Gaz · Direksiyon · Fren</span>
+            <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span><span>Gaz, direksiyon, fren</span>
             <span><kbd>F</kbd><kbd>Boşluk</kbd></span><span>Selektör</span>
             <span><kbd>H</kbd></span><span>Korna</span>
             <span><kbd>Shift</kbd><kbd>X</kbd></span><span>El freni (İstanbul Park)</span>
-            <span><kbd>R</kbd></span><span>Arkadaşına yetiş</span>
-            <span><kbd>V</kbd> <kbd>L</kbd></span><span>Silecek · Ambiyans</span>
-            <span><kbd>K</kbd> <kbd>N</kbd></span><span>Hüzün Radyosu (Aç/Sonraki)</span>
-            <span><kbd>T</kbd> <kbd>C</kbd></span><span>Hava · Kamera açısı</span>
+            <span><kbd>R</kbd></span><span>Arkadaşına yetiş (online)</span>
+            <span><kbd>V</kbd> <kbd>L</kbd></span><span>Silecek, ambiyans</span>
+            <span><kbd>K</kbd> <kbd>N</kbd></span><span>Radyo, sonraki şarkı</span>
+            <span><kbd>T</kbd> <kbd>C</kbd></span><span>Hava, kamera açısı</span>
             <span><kbd>Esc</kbd></span><span>Duraklat</span>
           </div>
-          <div class="guide-music-credit" style="margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--line); font-size: 0.68rem; color: var(--text-muted); text-align: center; line-height: 1.5;">
-            🎵 Menü Müziği: <strong>Neon Laser Horizon</strong> · Kevin MacLeod (<a href="https://incompetech.com" target="_blank" rel="noopener" style="color: var(--accent-cyan); text-decoration: underline;">incompetech.com</a>) · Telifsiz / CC BY 4.0
-            <br>🔊 V8 motor sesi: <a href="https://freesound.org/people/Lumamorph/sounds/636066/" target="_blank" rel="noopener" style="color: var(--accent-cyan); text-decoration: underline;">Eight-cylinder engine idling</a> · Lumamorph ve <a href="https://freesound.org/people/lonemonk/sounds/238847/" target="_blank" rel="noopener" style="color: var(--accent-cyan); text-decoration: underline;">1953 Studebaker Idle up to 6000rpm</a> · lonemonk (Freesound) · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener" style="color: var(--accent-cyan); text-decoration: underline;">CC BY 4.0</a> · devir döngülerine kesildi
+          <button id="btn-replay-coach" type="button" class="text-btn">Sürüş ipuçlarını tekrar göster</button>
+          <div class="credits">
+            <h3>Emeği geçenler</h3>
+            Menü müziği: <strong>Neon Laser Horizon</strong> · Kevin MacLeod (<a href="https://incompetech.com" target="_blank" rel="noopener">incompetech.com</a>) · CC BY 4.0
+            <br>V8 motor sesi: <a href="https://freesound.org/people/Lumamorph/sounds/636066/" target="_blank" rel="noopener">Eight-cylinder engine idling</a> · Lumamorph ve <a href="https://freesound.org/people/lonemonk/sounds/238847/" target="_blank" rel="noopener">1953 Studebaker Idle up to 6000rpm</a> · lonemonk (Freesound) · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a> · devir döngülerine kesildi
             <!-- 3D car model credits (from src/cars/<id>/car.js, filled in by main.js) -->
             <div id="model-credits"></div>
           </div>
@@ -862,13 +582,11 @@
   </div>
 
   <!-- First drive on a touch screen: how to steer (asked once; Ayarlar changes it later) -->
-  <div id="control-picker" class="sheet-overlay centered hidden" role="dialog" aria-modal="true" aria-labelledby="picker-title">
-    <div class="picker-card menu-modal">
-      <h2 id="picker-title">Nasıl direksiyon çevirmek istersin?</h2>
-      <p>İstediğin zaman Ayarlar'dan değiştirebilirsin.</p>
-      <div class="steer-options picker-options" id="picker-steer-options" role="group" aria-label="Direksiyon kontrolü"></div>
-      <button id="btn-picker-cancel" type="button" class="link-btn">Vazgeç</button>
-    </div>
+  <div id="control-picker" class="veil picker hidden" role="dialog" aria-modal="true" aria-labelledby="picker-title">
+    <h2 id="picker-title">Nasıl direksiyon çevirmek istersin?</h2>
+    <p>İstediğin zaman ayarlardan değiştirebilirsin.</p>
+    <div class="steer-options" id="picker-steer-options" role="group" aria-label="Direksiyon"></div>
+    <button id="btn-picker-cancel" type="button" class="text-btn">Vazgeç</button>
   </div>
 
   <!-- Shown on phones held upright: the game is played in landscape -->
@@ -876,9 +594,7 @@
     <div class="rotate-phone" aria-hidden="true"></div>
     <strong>Telefonu yan çevir</strong>
     <span>Otoban Makas yatay ekranda oynanır</span>
-    <button id="btn-rotate-landscape" type="button" class="cta-btn rotate-btn hidden">
-      <span>↻ YATAY TAM EKRANA GEÇ</span>
-    </button>
+    <button id="btn-rotate-landscape" type="button" class="rotate-btn hidden">Tam ekrana geç</button>
   </div>
 
 </body>
