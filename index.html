@@ -14,8 +14,8 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="Otoban Makas" />
-  <script type="module" crossorigin src="./assets/index-BmDKnaJ8.js"></script>
-  <link rel="stylesheet" crossorigin href="./assets/index-CYgVFi_S.css">
+  <script type="module" crossorigin src="./assets/index-CIdsy9yv.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-B8lT9Xwe.css">
 </head>
 <body>
   <!-- 3D WebGL Highway Canvas Container -->
@@ -169,7 +169,8 @@
     </div>
   </div>
 
-  <!-- Menu around the turntable car: home (drive modes), garage and online screens. The game is
+  <!-- Menu in the player's garage: home (walking about), road (the signs a drive starts from), garage,
+       daily, decor and online screens. The game is
        paused while it is open (main.js → openMenu / setScreen). -->
   <div id="drive-loading" class="drive-loading hidden">
     <span class="loader-ring" aria-hidden="true"></span>
@@ -181,6 +182,8 @@
   </div>
   <div id="menu-overlay" class="menu-overlay" data-weather="night" data-screen="home">
     <canvas id="garage-canvas" class="garage-canvas" aria-label="3D garaj: sürükleyerek aracı döndür, kaydırarak yaklaş; oklarla yandaki araca yürü"></canvas>
+    <!-- Names of what stands in the player's garage (src/garage/homeGarage.js) -->
+    <div id="garage-tags" class="garage-tags"></div>
 
     <div class="garage-layout">
       <header class="garage-brand">
@@ -212,6 +215,12 @@
           <strong class="car-model" id="garage-car-model">PASSAT B5 <small class="car-variant" id="garage-car-variant">1.9 TDI</small></strong>
         </div>
 
+        <!-- Garage: the player's cars, or the ones for sale -->
+        <div class="garage-lots" id="garage-lots" role="group" aria-label="Araçlar">
+          <button type="button" data-lot="own" aria-pressed="true">Araçlarım</button>
+          <button type="button" data-lot="sale" aria-pressed="false">Galeri</button>
+        </div>
+
         <!-- Home: the last highlight, ready to watch -->
         <button type="button" class="drone-chip js-drone-replay hidden">
           <span aria-hidden="true">🚁</span> Son makasın drone tekrarı
@@ -221,9 +230,31 @@
       <!-- Garage screen: every car in one row (filled in by main.js → buildCarSelect) -->
       <div class="car-strip" id="garage-car-select" role="group" aria-label="Araç seçimi"></div>
 
-      <!-- ==================== HOME: a mode card starts the drive ==================== -->
-      <aside class="garage-panel menu-modal" data-screen-panel="home" aria-label="Sürüş">
-        <div class="panel-body home-body">
+      <!-- ==================== HOME: walking about in the garage (src/garage/homeUI.js) ==================== -->
+      <section class="garage-hud" data-screen-panel="home" aria-label="Garajın">
+        <div class="hud-corner">
+          <div class="hud-switch" id="garage-switch" role="group" aria-label="Garajların"></div>
+          <button type="button" class="hud-board" id="garage-board" title="Garajı düzenle">
+            <b id="garage-board-name">GARAJIM</b><span id="garage-board-sub"></span>
+          </button>
+          <button id="btn-open-online" type="button" class="hud-round" aria-label="Online" title="Online">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3" /><path d="M3.5 20c0-3.2 2.5-5.6 5.5-5.6s5.5 2.4 5.5 5.6" /><path d="M15.5 5a3 3 0 0 1 0 6M17.5 14.6c1.8.8 3 2.8 3 5.4" /></svg>
+            <i id="tab-online-dot" class="tab-dot" aria-hidden="true"></i>
+          </button>
+          <button id="btn-open-settings" type="button" class="hud-round" aria-label="Ayarlar" title="Ayarlar">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1" /><circle cx="15" cy="6" r="2" /><circle cx="9" cy="12" r="2" /><circle cx="17" cy="18" r="2" /></svg>
+          </button>
+        </div>
+        <p class="garage-tip" id="garage-hint" role="status"></p>
+        <div class="garage-stick" id="garage-stick" aria-hidden="true"><i></i></div>
+        <nav class="hud-bar" id="garage-bar" aria-label="Garajda hızlı geçiş">
+          <button type="button" data-to="araclar">Araçlarım</button>
+          <button type="button" data-to="tezgah">Yükselt</button>
+          <button type="button" data-to="boya">Boya</button>
+          <button type="button" data-to="pano">Görevler</button>
+          <button type="button" data-to="ilan">Galeri</button>
+        </nav>
+        <div class="hud-go">
           <!-- Back from the pause card's "Garaja Dön": the drive is still there to resume -->
           <button id="btn-resume-drive" type="button" class="resume-banner hidden">
             <span class="resume-play" aria-hidden="true">
@@ -234,70 +265,55 @@
               <small id="resume-sub">Otoban</small>
             </span>
           </button>
+          <button id="btn-pick-road" type="button" class="hud-pick">Yol seç</button>
+          <button id="btn-home-drive" type="button" class="signpost">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 4.6 11h4.6v10h5.6V11h4.6z" /></svg>
+            <span><b>Sür</b><small id="home-drive-sub"></small></span>
+          </button>
+        </div>
+      </section>
 
-          <h2 class="panel-kicker" id="mode-kicker">Sürüş modu</h2>
-          <div class="mode-list" id="road-mode-group">
-            <button type="button" class="mode-card" data-road="highway">
-              <span class="mode-icon" aria-hidden="true">
-                <svg viewBox="0 0 24 24"><path d="M7.5 21 10.5 3M16.5 21 13.5 3" /><path d="M12 6.5v2M12 11.5v2.5M12 17.5v3" /></svg>
-              </span>
-              <span class="mode-copy">
-                <strong>Otoban</strong>
-                <small>4 şerit · makas at</small>
-              </span>
-              <span class="mode-record"><small>REKOR</small><b id="record-highway">—</b></span>
-              <span class="mode-go" aria-hidden="true">
-                <svg viewBox="0 0 24 24"><path d="M8 5.5v13l10.5-6.5z" /></svg><em>SÜR</em>
-              </span>
-            </button>
-            <button type="button" class="mode-card" data-road="twoway">
-              <span class="mode-icon" aria-hidden="true">
-                <svg viewBox="0 0 24 24"><path d="M8 20V4M5 7l3-3 3 3" /><path d="M16 4v16M13 17l3 3 3-3" /></svg>
-              </span>
-              <span class="mode-copy">
-                <strong>Gidiş-Geliş</strong>
-                <small>Karşı şeritte sollama</small>
-              </span>
-              <span class="mode-record"><small>REKOR</small><b id="record-twoway">—</b></span>
-              <span class="mode-go" aria-hidden="true">
-                <svg viewBox="0 0 24 24"><path d="M8 5.5v13l10.5-6.5z" /></svg><em>SÜR</em>
-              </span>
-            </button>
-            <button type="button" class="mode-card" data-road="track">
-              <span class="mode-icon" aria-hidden="true">
-                <svg viewBox="0 0 24 24"><path d="M6 21V4" /><path d="M6 4.5h11l-2.2 4 2.2 4H6" /></svg>
-              </span>
-              <span class="mode-copy">
-                <strong>İstanbul Park</strong>
-                <small>Pist · tur zamanı</small>
-              </span>
-              <span class="mode-record"><small>EN İYİ TUR</small><b id="record-track">—</b></span>
-              <span class="mode-go" aria-hidden="true">
-                <svg viewBox="0 0 24 24"><path d="M8 5.5v13l10.5-6.5z" /></svg><em>SÜR</em>
-              </span>
-            </button>
-          </div>
-
-          <div class="conditions">
-            <div class="cond">
-              <span class="cond-label" id="weather-label-text">Hava · <b id="weather-current">Gece</b></span>
-              <div class="cond-group" id="weather-select-group" role="group" aria-labelledby="weather-label-text">
-                <button type="button" class="cond-btn icon" data-weather="night" title="Gece Otobanı" aria-label="Gece">🌙</button>
-                <button type="button" class="cond-btn icon" data-weather="rain" title="Yağmurlu Gece" aria-label="Yağmurlu gece">🌧️</button>
-                <button type="button" class="cond-btn icon" data-weather="sunset" title="Gün Batımı" aria-label="Gün batımı">🌇</button>
-                <button type="button" class="cond-btn icon" data-weather="day" title="Gündüz" aria-label="Gündüz">☀️</button>
-              </div>
-            </div>
-            <div class="cond">
-              <span class="cond-label" id="traffic-label-text">Trafik</span>
-              <div class="cond-group" id="traffic-density-group" role="group" aria-labelledby="traffic-label-text">
-                <button type="button" class="cond-btn active" data-density="normal">Akıcı</button>
-                <button type="button" class="cond-btn" data-density="heavy">Yoğun</button>
-                <button type="button" class="cond-btn" data-density="extreme">Köprü</button>
-              </div>
+      <!-- ==================== ROAD: the overhead signs outside the garage door ==================== -->
+      <section class="garage-hud" data-screen-panel="road" aria-label="Yol seçimi" hidden>
+        <div class="road-list" id="road-mode-group" role="group" aria-label="Yol">
+          <button type="button" data-road="highway"><b>Otoban</b><small></small></button>
+          <button type="button" data-road="twoway"><b>Gidiş-Geliş</b><small></small></button>
+          <button type="button" data-road="track"><b>İstanbul Park</b><small></small></button>
+        </div>
+        <p class="garage-tip" id="road-tip">Gideceğin yolun tabelasına dokun</p>
+        <div class="road-bar">
+          <button type="button" class="hud-back" data-menu-back>Garaja dön</button>
+          <div class="road-group weather">
+            <span id="weather-label-text">Hava</span>
+            <div id="weather-select-group" role="group" aria-labelledby="weather-label-text">
+              <button type="button" class="road-seg" data-weather="day" aria-label="Gündüz"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.8v2.4M12 18.8v2.4M2.8 12h2.4M18.8 12h2.4M5.5 5.5l1.7 1.7M16.8 16.8l1.7 1.7M5.5 18.5l1.7-1.7M16.8 7.2l1.7-1.7"/></svg><span>Gündüz</span></button>
+              <button type="button" class="road-seg" data-weather="sunset" aria-label="Gün batımı"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 16a5 5 0 0 1 10 0M2.5 16h2M19.5 16h2M5.6 9.6 7 11M18.4 9.6 17 11M4 20h16M12 3v5M9.6 5.8 12 8.2l2.4-2.4"/></svg><span>Gün batımı</span></button>
+              <button type="button" class="road-seg" data-weather="night" aria-label="Gece"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.5 14.2A8 8 0 0 1 9.8 4.5a8 8 0 1 0 9.7 9.7z"/></svg><span>Gece</span></button>
+              <button type="button" class="road-seg" data-weather="rain" aria-label="Yağmur"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 15.5a4 4 0 0 1-.4-8 5.5 5.5 0 0 1 10.6 1.2 3.4 3.4 0 0 1-.2 6.8M9 17.5l-1 3M13 17.5l-1 3M17 17.5l-1 3"/></svg><span>Yağmur</span></button>
             </div>
           </div>
+          <div class="road-group" id="road-traffic">
+            <span id="traffic-label-text">Trafik</span>
+            <div id="traffic-density-group" role="group" aria-labelledby="traffic-label-text">
+              <button type="button" class="road-seg active" data-density="normal">Akıcı</button>
+              <button type="button" class="road-seg" data-density="heavy">Yoğun</button>
+              <button type="button" class="road-seg" data-density="extreme">Köprü</button>
+            </div>
+          </div>
+          <button id="btn-road-drive" type="button" class="signpost">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 4.6 11h4.6v10h5.6V11h4.6z" /></svg>
+            <span><b>Sür</b><small id="road-drive-sub">Otoban</small></span>
+          </button>
+        </div>
+      </section>
 
+      <!-- ==================== DAILY: the cork board ==================== -->
+      <aside class="garage-panel menu-modal" data-screen-panel="daily" aria-label="Günlük görevler" hidden>
+        <header class="panel-head">
+          <button type="button" class="back-btn" data-menu-back aria-label="Garaja dön">‹</button>
+          <h2>Pano</h2>
+        </header>
+        <div class="panel-body">
           <!-- Daily missions and login streak (src/progression/dailyUI.js) -->
           <section class="daily-block" id="daily-block" aria-labelledby="daily-title">
             <div class="daily-head">
@@ -308,28 +324,32 @@
             <p class="daily-foot" id="daily-foot"></p>
           </section>
         </div>
+      </aside>
 
-        <nav class="home-nav" aria-label="Menü">
-          <button id="btn-open-garage" type="button" class="nav-btn">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 16.5h16M5.5 16.5 7.2 11h9.6l1.7 5.5" /><path d="M7.2 11 8.6 7.5h6.8l1.4 3.5" /><circle cx="8" cy="18" r="1.6" /><circle cx="16" cy="18" r="1.6" /></svg>
-            Garaj
-          </button>
-          <button id="btn-open-online" type="button" class="nav-btn">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3" /><path d="M3.5 20c0-3.2 2.5-5.6 5.5-5.6s5.5 2.4 5.5 5.6" /><path d="M15.5 5a3 3 0 0 1 0 6M17.5 14.6c1.8.8 3 2.8 3 5.4" /></svg>
-            Online <i id="tab-online-dot" class="tab-dot" aria-hidden="true"></i>
-          </button>
-          <button id="btn-open-settings" type="button" class="nav-btn">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1" /><circle cx="15" cy="6" r="2" /><circle cx="9" cy="12" r="2" /><circle cx="17" cy="18" r="2" /></svg>
-            Ayarlar
-          </button>
-        </nav>
+      <!-- ==================== DECOR: the garages, the name board and how the room is done up ==================== -->
+      <aside class="garage-panel menu-modal" data-screen-panel="decor" aria-label="Garajı düzenle" hidden>
+        <header class="panel-head">
+          <button type="button" class="back-btn" data-menu-back aria-label="Garaja dön">‹</button>
+          <h2>Garajı düzenle</h2>
+        </header>
+        <div class="panel-body" id="decor-body">
+          <div class="panel-section">
+            <h3>Garajların</h3>
+            <div id="decor-garages"></div>
+          </div>
+          <div class="panel-section">
+            <h3><label for="decor-title-input">Tabela yazısı</label></h3>
+            <input id="decor-title-input" type="text" maxlength="22" autocomplete="off" spellcheck="false" />
+          </div>
+          <div id="decor-choices"></div>
+        </div>
       </aside>
 
       <!-- ==================== GARAGE: stats, upgrades and looks of the selected car ==================== -->
       <aside class="garage-panel menu-modal" data-screen-panel="garage" aria-label="Garaj" hidden>
         <header class="panel-head">
           <button type="button" class="back-btn" data-menu-back aria-label="Ana ekrana dön">‹</button>
-          <h2>Garaj</h2>
+          <h2 id="garage-panel-title">Garaj</h2>
         </header>
 
         <!-- New version only (src/progression/garageUI.js) -->
