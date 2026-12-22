@@ -14,8 +14,8 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="Otoban Makas" />
-  <script type="module" crossorigin src="./assets/index-BlZ7I9W7.js"></script>
-  <link rel="stylesheet" crossorigin href="./assets/index-eEXMMKRh.css">
+  <script type="module" crossorigin src="./assets/index-BRQsK15P.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-C9o1D_Dx.css">
 </head>
 <body>
   <!-- 3D WebGL Highway Canvas Container -->
@@ -38,9 +38,13 @@
   <header id="hud-top" class="dash">
     <div class="dash-side">
       <dl class="plate">
-        <div class="big"><dt>Skor</dt><dd id="hud-score">0</dd></div>
-        <div id="time-card"><dt>Süre</dt><dd id="hud-play-time">00:00</dd></div>
-        <div><dt>Yol</dt><dd><span id="hud-distance">0,0</span> km</dd></div>
+        <div class="big free-only"><dt>Skor</dt><dd id="hud-score">0</dd></div>
+        <div id="time-card" class="free-only"><dt>Süre</dt><dd id="hud-play-time">00:00</dd></div>
+        <div class="free-only"><dt>Yol</dt><dd><span id="hud-distance">0,0</span> km</dd></div>
+        <!-- On a job (src/jobs/jobsUI.js) -->
+        <div id="hud-job-clock" class="big job-only"><dt>Kalan süre</dt><dd id="hud-job-time">0:00</dd></div>
+        <div class="job-only"><dt>Kalan yol</dt><dd><span id="hud-job-left">0,0</span> km</dd></div>
+        <div class="job-only"><dt>Ücret</dt><dd id="hud-job-pay">0</dd></div>
         <!-- Hits the car can still take: 3 knocks, a head-on counts double, and it burns -->
         <div id="hud-damage-card" class="hits" title="Üç darbede araç yanar, temiz sürüş onarır"><dt>Araç</dt><dd><i></i><i></i><i></i></dd></div>
       </dl>
@@ -48,6 +52,13 @@
       <dl id="hud-track-card" class="plate lap hidden">
         <div><dt id="hud-track-turn">İstanbul Park</dt><dd><span id="hud-lap-badge">Tur 1</span> <b id="hud-lap-time">00:00.0</b></dd></div>
         <div><dd id="hud-lap-best" class="best">En iyi --:--</dd></div>
+      </dl>
+      <!-- What the job asks for besides the clock: strikes, a distance to keep, a load, makas -->
+      <dl id="hud-job-card" class="plate job-only">
+        <div id="hud-job-strikes" class="hits"><dt id="hud-job-strikes-label"></dt><dd id="hud-job-pips"></dd></div>
+        <div id="hud-job-gap"><dt id="hud-job-gap-label"></dt><dd id="hud-job-gap-value"></dd></div>
+        <div id="hud-job-calm" class="job-meter"><dt id="hud-job-calm-label"></dt><dd><i></i></dd></div>
+        <div id="hud-job-makas"><dt id="hud-job-makas-label"></dt><dd id="hud-job-makas-value"></dd></div>
       </dl>
       <div id="makas-feed" class="feed" aria-live="polite"></div>
     </div>
@@ -58,6 +69,9 @@
       <button id="btn-pause" type="button" title="Duraklat (Esc)" aria-label="Duraklat"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 5.5v13M15.5 5.5v13" stroke-width="3.4" /></svg></button>
     </nav>
   </header>
+
+  <!-- What the client says on the way (src/jobs/jobsUI.js) -->
+  <div id="job-speech" class="job-speech hidden" role="status" aria-live="polite"></div>
 
   <!-- Keyboard only, in the first few drives (tutorial.js: countDrive) -->
   <div id="desktop-hints" class="key-hints">
@@ -176,9 +190,13 @@
             </span>
           </button>
           <button id="btn-pick-road" type="button" class="hud-pick">Yol seç</button>
+          <button id="btn-home-jobs" type="button" class="signpost taxi">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 3.5h3l1.6 4.3-2.2 1.7a12 12 0 0 0 5.6 5.6l1.7-2.2 4.3 1.6v3a2 2 0 0 1-2.2 2A16.5 16.5 0 0 1 4.5 5.7a2 2 0 0 1 2-2.2z" /></svg>
+            <span><b>Görev al</b><small id="home-jobs-sub"></small></span>
+          </button>
           <button id="btn-home-drive" type="button" class="signpost">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 4.6 11h4.6v10h5.6V11h4.6z" /></svg>
-            <span><b>Sür</b><small id="home-drive-sub"></small></span>
+            <span><b>Serbest sürüş</b><small id="home-drive-sub"></small></span>
           </button>
         </div>
       </section>
@@ -217,15 +235,25 @@
         </div>
       </section>
 
-      <!-- ==================== DAILY: the cork board ==================== -->
-      <aside class="garage-panel menu-modal" data-screen-panel="daily" aria-label="Günlük görevler" hidden>
+      <!-- ==================== DAILY: the cork board, with the jobs on offer and the day's missions ==================== -->
+      <aside class="garage-panel menu-modal" data-screen-panel="daily" aria-label="Görevler" hidden>
         <header class="panel-head">
           <button type="button" class="back-btn" data-menu-back aria-label="Garaja dön">‹</button>
-          <h2>Pano</h2>
+          <h2>Görevler</h2>
         </header>
+        <nav class="panel-tabs" role="tablist" aria-label="Görev bölümleri">
+          <button type="button" role="tab" class="panel-tab active" data-board-tab="jobs" aria-selected="true">Teklifler</button>
+          <button type="button" role="tab" class="panel-tab" data-board-tab="daily" aria-selected="false">Günlük</button>
+        </nav>
         <div class="panel-body">
+          <!-- People ringing the driver (src/jobs/jobsUI.js) -->
+          <section class="job-board" data-board-page="jobs">
+            <p id="job-rating"></p>
+            <ul id="job-offers"></ul>
+            <p id="job-foot"></p>
+          </section>
           <!-- Daily missions and login streak (src/progression/dailyUI.js) -->
-          <section class="daily-block" id="daily-block" aria-labelledby="daily-title">
+          <section class="daily-block" id="daily-block" data-board-page="daily" aria-labelledby="daily-title" hidden>
             <div class="daily-head">
               <h2 class="panel-kicker" id="daily-title">Günlük görevler</h2>
               <span class="daily-meta" id="daily-meta"></span>
@@ -407,7 +435,7 @@
     <button id="btn-pause-resume" type="button" class="board">
       <em id="pause-title">Durakladın</em>
       <b>Devam et</b>
-      <small><span id="pause-score">0</span> puan, <span id="pause-time">00:00</span>, <span id="pause-km">0,0</span> km</small>
+      <small id="pause-sub"></small>
       <svg viewBox="0 0 24 24" aria-hidden="true"><path class="solid" d="M12 3 4.6 11h4.6v10h5.6V11h4.6z" /></svg>
     </button>
     <div class="hung">
@@ -439,9 +467,13 @@
       <dl>
         <div><dt>Yol</dt><dd><span id="gameover-km">0,0</span> km</dd></div>
         <div><dt>Süre</dt><dd id="gameover-time">00:00</dd></div>
-        <div><dt>Skor</dt><dd id="gameover-score">0</dd></div>
-        <div><dt>Rekorun</dt><dd id="gameover-best">0</dd></div>
-        <div><dt>Görevler</dt><dd id="gameover-missions">0/3</dd></div>
+        <div class="free-row"><dt>Skor</dt><dd id="gameover-score">0</dd></div>
+        <div class="free-row"><dt>Rekorun</dt><dd id="gameover-best">0</dd></div>
+        <div class="free-row"><dt>Günlük görev</dt><dd id="gameover-missions">0/3</dd></div>
+        <div class="job-row"><dt>Ücret</dt><dd id="gameover-fee">0</dd></div>
+        <div class="job-row"><dt>Bahşiş</dt><dd id="gameover-tip">0</dd></div>
+        <div class="job-row"><dt>Sürüş</dt><dd id="gameover-driving">0</dd></div>
+        <div class="job-row"><dt>Puanın</dt><dd id="gameover-stars"></dd></div>
       </dl>
       <div class="receipt-sum"><span>Kazandın</span><b id="gameover-coins">0 para</b></div>
       <i class="barcode" aria-hidden="true"></i>
@@ -450,7 +482,7 @@
     <div class="result-side">
       <h2 id="gameover-title">Yandın</h2>
       <p id="gameover-note"></p>
-      <button id="btn-gameover-retry" type="button" class="signpost"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12a7 7 0 1 1-2.2-5.1M19 3.5V8h-4.5" /></svg><span><b>Tekrar sür</b><small>Aynı yol, aynı araç</small></span></button>
+      <button id="btn-gameover-retry" type="button" class="signpost"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12a7 7 0 1 1-2.2-5.1M19 3.5V8h-4.5" /></svg><span><b id="retry-label">Tekrar sür</b><small id="retry-sub">Aynı yol, aynı araç</small></span></button>
       <nav class="bar">
         <button type="button" class="js-drone-replay hidden"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="6" width="12" height="12" rx="2" /><path d="m15.5 10.5 5-3v9l-5-3" /></svg><span>Son 10 saniye</span></button>
         <button id="btn-gameover-home" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11.5 12 5l8 6.5M6.5 10v9h11v-9M9.5 19v-5h5v5" /></svg><span>Garaja dön</span></button>
@@ -552,6 +584,7 @@
           <dl class="guide">
             <div class="touch-only"><dt>Sürüş</dt><dd>Sağdaki pedalı yukarı it gaz ver, aşağı çek fren yap. Direksiyon için sol başparmağını kaydır.</dd></div>
             <div><dt>Makas</dt><dd>100 km/sa üstünde araçların yanından sıyırarak geç. Dört saniye içinde bir makas daha yaparsan puanın katlanır, en çok 10 kat.</dd></div>
+            <div><dt>Görevler</dt><dd>Görevler panosunda üç teklif bekler: kabul et ya da geç. İyi sürersen bahşiş alır, şoför puanınla daha çok kazanırsın. Hikâyesi olan müşteriler yeniden arar.</dd></div>
             <div><dt>Selektör</dt><dd>Sol şeritteki araca selektör yap, sağa çekilsin.</dd></div>
             <div><dt>Gidiş-geliş</dt><dd>Karşı şeritten solla. Karşıdan gelen ne kadar yakınsa puan o kadar artar; kafa kafaya çarpışma iki darbe sayılır.</dd></div>
             <div><dt>İstanbul Park</dt><dd>Virajların iç noktasını yüksek hızda yakala, en iyi turunu yap.</dd></div>
